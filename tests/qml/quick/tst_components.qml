@@ -215,11 +215,24 @@ Item {
             tryCompare(threads, "hint", "")
             dialog.translation.recognitionThreads = 0
             dialog.translation.recognitionEffectiveThreads = 3
+            // Characters tab: every detected voice is listed with its own play button.
+            const voices = findChild(dialog, "live-translation-voices")
+            verify(voices !== null)
+            dialog.page = 3
+            tryCompare(voices, "count", 2)
+            const play = findChild(dialog, "live-translation-voice-play-1")
+            verify(play !== null && play.enabled)
+            play.clicked()
+            compare(dialog.chars.played, 1)
+            dialog.page = 0
             download.clicked()
             compare(dialog.translation.downloading, true)
             download.clicked()
             compare(dialog.translation.downloading, false)
+            // Translation settings live on their own tab.
             const api = findChild(dialog, "live-translation-api-base")
+            dialog.page = 1
+            tryCompare(download, "visible", true)
             dialog.translation.provider = 1
             tryCompare(api, "visible", true)
             tryCompare(download, "visible", false)
@@ -229,6 +242,9 @@ Item {
             const region = findChild(dialog, "live-translation-region")
             const left = findChild(dialog, "live-translation-region-left")
             verify(source !== null && region !== null && left !== null)
+            dialog.page = 0
+            tryCompare(source, "visible", true)
+            compare(api.visible, false)
             compare(region.visible, false)
             dialog.translation.recognitionSource = 2
             tryCompare(region, "visible", true)

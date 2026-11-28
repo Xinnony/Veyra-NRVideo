@@ -77,12 +77,24 @@ std::optional<SpeechAudio> parseWav(const std::vector<uint8_t>& file) {
 class WindowsSynth final : public SpeechSynth {
 public:
     bool setLanguage(const std::wstring& language) override {
+        language_ = language;
         const auto voice = findVoice(language);
         if (!voice) return false;
         synth_.Voice(*voice);
         log::info("live-voice", std::format("windows voice={} language={}", winrt::to_string(voice->DisplayName()),
             winrt::to_string(voice->Language())));
         return true;
+    }
+    bool setVoice(const std::wstring& id) override {
+        if (!id.empty()) {
+            for (const auto& voice : SpeechSynthesizer::AllVoices()) {
+                if (std::wstring(voice.Id()) != id) continue;
+                synth_.Voice(voice);
+                return true;
+            }
+        }
+        if (const auto voice = findVoice(language_)) synth_.Voice(*voice);
+        return id.empty();
     }
     std::optional<SpeechAudio> synthesize(const std::wstring& text, double rate) override {
         synth_.Options().SpeakingRate(rate);
@@ -96,6 +108,7 @@ public:
     }
 private:
     SpeechSynthesizer synth_;
+    std::wstring language_;
 };
 } // namespace
 
@@ -105,6 +118,7 @@ struct SpeechVoice::Impl {
     struct Line {
         std::wstring text;
         Clock::time_point queuedAt;
+        std::wstring voice;
     };
 
     SynthFactory factory;
@@ -129,7 +143,7 @@ struct SpeechVoice::Impl {
         std::unique_ptr<SpeechSynth> synth;
         try { synth = factory(); } catch (...) {}
         if (!synth) log::warn("live-voice", "speech engine unavailable");
-        std::wstring voiceLanguage;
+        std::wstring voiceLanguage, lineVoice;
         bool haveVoice = false, languageSet = false;
         for (;;) {
             Line line;
@@ -153,9 +167,15 @@ struct SpeechVoice::Impl {
                     voiceLanguage = wantedLanguage;
                     languageSet = true;
                     haveVoice = synth->setLanguage(voiceLanguage);
+                    lineVoice.clear();
                     if (!haveVoice) log::warn("live-voice", std::format("no voice for {}", winrt::to_string(voiceLanguage)));
                 }
                 if (!haveVoice) continue;
+                if (line.voice != lineVoice) {
+                    if (!synth->setVoice(line.voice) && !line.voice.empty())
+                        log::warn("live-voice", "character voice unavailable, using the default voice");
+                    lineVoice = line.voice;
+                }
                 // A little faster than normal, more when lines are waiting, so the
                 // voice keeps pace with dialogue instead of drifting behind it.
                 const auto audio = synth->synthesize(line.text, stillWaiting ? 1.3 : 1.1);
@@ -275,14 +295,27 @@ void SpeechVoice::setLanguage(std::wstring language) {
 
 void SpeechVoice::setVolume(float volume) { p_->volume = std::clamp(volume, 0.0f, 1.0f); }
 
-void SpeechVoice::speak(std::wstring text) {
+std::vector<VoiceChoice> SpeechVoice::windowsVoices(const std::wstring& language) {
+    std::vector<VoiceChoice> out;
+    try {
+        const auto wanted = primary(lower(language));
+        for (const auto& voice : SpeechSynthesizer::AllVoices()) {
+            std::wstring tag(voice.Language());
+            if (!wanted.empty() && primary(lower(tag)) != wanted) continue;
+            out.push_back({std::wstring(voice.Id()), std::wstring(voice.DisplayName()), tag});
+        }
+    } catch (...) {}
+    return out;
+}
+
+void SpeechVoice::speak(std::wstring text, std::wstring voice) {
     if (text.empty()) return;
     if (text.size() > kMaxTextChars) text.resize(kMaxTextChars);
     {
         std::lock_guard lock(p_->mutex);
         if (p_->stop) return;
         while (p_->waiting.size() >= kMaxWaiting) p_->waiting.pop_front();
-        p_->waiting.push_back({std::move(text), Clock::now()});
+        p_->waiting.push_back({std::move(text), Clock::now(), std::move(voice)});
         if (!p_->worker.joinable()) p_->worker = std::thread([impl = p_.get()] { impl->run(); });
     }
     p_->wake.notify_one();

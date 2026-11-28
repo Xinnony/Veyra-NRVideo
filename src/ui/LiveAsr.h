@@ -7,6 +7,7 @@
 
 #include <QElapsedTimer>
 #include <QTimer>
+#include <deque>
 
 namespace veyra::ui {
 class LiveAsr final : public QObject {
@@ -27,12 +28,18 @@ public:
     void download();
     void cancel() { assets_.cancel(); }
     void removeModel();
+    // Ask the worker for a speaker embedding per final line (restarts it).
+    void setSpeakers(bool enabled);
 
 signals:
     void changed();
     void finalText(QString text, QString language, qint64 playoutEndUs,
                    const std::vector<SpeechMark>& marks, bool early);
     void draftText(const QString& text);
+    // Voice fingerprint of one final line, [beginUs, endUs] on the playout clock,
+    // with that line's audio (16 kHz mono, at most a few seconds) for replay.
+    void speakerEmbedding(qint64 beginUs, qint64 endUs, const std::vector<float>& embedding,
+                          const std::vector<float>& clip);
     void audioDiscontinuity();
 
 private:
@@ -47,6 +54,8 @@ private:
     void fail(const QString& reason);
     void setStatus(QString value);
     void summarize(qint64 now);
+    void remember(qint64 playoutUs, const std::vector<float>& pcm);
+    std::vector<float> clip(qint64 beginUs, qint64 endUs) const;
 
     const QString root_;
     int model_ = asr::Parakeet;
@@ -60,7 +69,7 @@ private:
     QElapsedTimer clock_;
     QString status_;
     QByteArray lines_;
-    bool enabled_ = false, active_ = false, ready_ = false, failed_ = false, stopping_ = false;
+    bool enabled_ = false, active_ = false, ready_ = false, failed_ = false, stopping_ = false, speakers_ = false;
     qint64 startedAt_ = 0, lastAudioAt_ = 0, lastSummaryAt_ = 0, nextAssetCheckAt_ = 0;
     qint64 lastAudioEndUs_ = 0;
     uint64_t epoch_ = 1, sentEpoch_ = 0;
@@ -71,6 +80,11 @@ private:
     std::shared_ptr<asr::AudioTap> tap_;
     asr::Resampler resampler_;
     std::vector<float> samples_;
+    // Recent recognizer input (only while fingerprints are wanted), so a
+    // detected voice can be played back to the user.
+    struct HeardAudio { qint64 playoutUs = 0; std::vector<float> pcm; };
+    std::deque<HeardAudio> heard_;
+    size_t heardSamples_ = 0;
     std::vector<qint64> decodeTimes_;
     std::vector<qint64> endToResults_;
     unsigned bufferDrops_ = 0, emptyResults_ = 0, staleResults_ = 0;

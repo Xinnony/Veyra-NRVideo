@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CaptionPresenter.h"
+#include "CharacterVoices.h"
 #include "LiveAsr.h"
 #include "LiveSentences.h"
 #include "PiperVoice.h"
@@ -53,13 +54,16 @@ class LiveTranslation final : public QObject {
     // Programme volume (percent) while the voice speaks.
     Q_PROPERTY(int voiceDuck READ voiceDuck WRITE setVoiceDuck NOTIFY changed)
     Q_PROPERTY(QString voiceName READ voiceName NOTIFY changed)
-    // 0 = Windows voice, 1 = Piper (natural, French only, downloaded on demand).
+    // 0 = Windows voice, 1 = Piper (natural, French only, downloaded on demand),
+    // 2 = ElevenLabs (online, the user's API key; only translated text is sent).
     Q_PROPERTY(int voiceEngine READ voiceEngine WRITE setVoiceEngine NOTIFY changed)
     Q_PROPERTY(bool piperInstalled READ piperInstalled NOTIFY changed)
     Q_PROPERTY(bool piperDownloading READ piperDownloading NOTIFY changed)
     Q_PROPERTY(double piperProgress READ piperProgress NOTIFY changed)
     Q_PROPERTY(qint64 piperBytes READ piperBytes NOTIFY changed)
     Q_PROPERTY(QString piperStatus READ piperStatus NOTIFY changed)
+    // Per-character voices (speaker recognition, character list, ElevenLabs key).
+    Q_PROPERTY(QObject* characters READ characterVoices CONSTANT)
     Q_PROPERTY(QString apiBase READ apiBase WRITE setApiBase NOTIFY changed)
     Q_PROPERTY(QString apiModel READ apiModel WRITE setApiModel NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -110,7 +114,8 @@ public:
     int voiceVolume() const { return voiceVolume_; }
     int voiceDuck() const { return voiceDuck_; }
     QString voiceName() const { return voiceName_; }
-    enum VoiceEngine { WindowsVoice, PiperVoiceEngine };
+    enum VoiceEngine { WindowsVoice, PiperVoiceEngine, ElevenLabsEngine };
+    QObject* characterVoices() { return &characters_; }
     int voiceEngine() const { return voiceEngine_; }
     bool piperInstalled() const { return piper_.installed(); }
     bool piperDownloading() const { return piper_.downloading(); }
@@ -222,7 +227,10 @@ private:
     void updateDraftTranslation();
     void requestDraft();
     void cancelDraft(bool clearShown);
-    void speakLine(const QString& line);
+    // endUs: playout time the spoken line ended (picks the character voice), -1 if unknown.
+    void speakLine(const QString& line, qint64 endUs = -1);
+    bool useElevenLabs() const;
+    void rebuildElevenLabs();
     void setVoiceSpeaking(bool speaking);
     void updateVoiceName();
     bool usePiper() const;
@@ -241,6 +249,8 @@ private:
     QTimer timer_, duckTimer_;
     std::unique_ptr<SpeechVoice> voice_;
     PiperVoice piper_;
+    CharacterVoices characters_;
+    std::unique_ptr<SpeechVoice> eleven_;
     int voiceEngine_ = WindowsVoice;
     bool voiceEnabled_ = false, voiceSpeaking_ = false;
     int voiceVolume_ = 100, voiceDuck_ = 35;

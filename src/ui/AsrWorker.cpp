@@ -75,10 +75,15 @@ qint64 processCpuMs() {
     F(SherpaOnnxReadWaveFromBinaryData) \
     F(SherpaOnnxFreeWave)
 
+// Speaker embeddings (live translation's per-character voices). Optional: a
+// runtime without them still recognizes speech.
+#define VEYRA_SPEAKER_SYMBOLS(F)     F(SherpaOnnxCreateSpeakerEmbeddingExtractor)     F(SherpaOnnxDestroySpeakerEmbeddingExtractor)     F(SherpaOnnxSpeakerEmbeddingExtractorDim)     F(SherpaOnnxSpeakerEmbeddingExtractorCreateStream)     F(SherpaOnnxSpeakerEmbeddingExtractorIsReady)     F(SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding)     F(SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding)     F(SherpaOnnxOnlineStreamAcceptWaveform)     F(SherpaOnnxOnlineStreamInputFinished)     F(SherpaOnnxDestroyOnlineStream)
+
 struct Runtime {
     HMODULE module = nullptr;
 #define DECLARE(name) decltype(&::name) name = nullptr;
     VEYRA_ASR_SYMBOLS(DECLARE)
+    VEYRA_SPEAKER_SYMBOLS(DECLARE)
 #undef DECLARE
     ~Runtime() { if (module) FreeLibrary(module); }
 
@@ -91,7 +96,15 @@ struct Runtime {
 #undef BIND
         return QByteArrayView(SherpaOnnxGetVersionStr()) == runtimeVersion;
     }
+
+    bool loadSpeakers() {
+#define BIND_OPTIONAL(name) name = reinterpret_cast<decltype(name)>(GetProcAddress(module, #name)); if (!name) return false;
+        VEYRA_SPEAKER_SYMBOLS(BIND_OPTIONAL)
+#undef BIND_OPTIONAL
+        return true;
+    }
 };
+#undef VEYRA_SPEAKER_SYMBOLS
 #undef VEYRA_ASR_SYMBOLS
 
 bool readBytes(HANDLE input, void* data, DWORD size) {
@@ -132,11 +145,12 @@ public:
             decoder_.request_stop();
             decoder_.join();
         }
+        if (speaker_) runtime_.SherpaOnnxDestroySpeakerEmbeddingExtractor(speaker_);
         if (vad_) runtime_.SherpaOnnxDestroyVoiceActivityDetector(vad_);
         if (recognizer_) runtime_.SherpaOnnxDestroyOfflineRecognizer(recognizer_);
     }
 
-    bool initialize(const QString& folder, int model, const QString& language, int threads) {
+    bool initialize(const QString& folder, int model, const QString& language, int threads, bool speakers = false) {
         QElapsedTimer start;
         start.start();
         if (!QDir::isAbsolutePath(folder) || !verify(folder, model, true))
@@ -199,6 +213,7 @@ public:
         vadConfig.provider = "cpu";
         vad_ = runtime_.SherpaOnnxCreateVoiceActivityDetector(&vadConfig, 16.0f);
         if (!vad_) return fail("vad");
+        if (speakers) enableSpeakers(folder);
 
         // Exercise both graphs before we accept real audio. Silence is never
         // returned to the parent as a recognized sentence.
@@ -210,7 +225,37 @@ public:
         lastDecodeMs_ = warmup.elapsed();
         reset(0);
         return writeEvent({{"type", "ready"}, {"model", model}, {"threads", threads},
-            {"version", QString::fromLatin1(runtimeVersion)}, {"loadMs", start.elapsed()}, {"cpuMs", processCpuMs()}});
+            {"version", QString::fromLatin1(runtimeVersion)}, {"loadMs", start.elapsed()}, {"cpuMs", processCpuMs()},
+            {"speakers", speaker_ != nullptr}});
+    }
+
+    // Missing or unverified files only switch the feature off; recognition goes on.
+    void enableSpeakers(const QString& folder) {
+        if (!ModelAssets::verify(folder, speakerAsset(), true) || !runtime_.loadSpeakers()) return;
+        const auto path = ModelAssets::path(folder, speakerAsset()).toUtf8();
+        SherpaOnnxSpeakerEmbeddingExtractorConfig config{};
+        config.model = path.constData();
+        config.num_threads = 1;
+        config.provider = "cpu";
+        speaker_ = runtime_.SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+        if (speaker_) speakerDim_ = runtime_.SherpaOnnxSpeakerEmbeddingExtractorDim(speaker_);
+    }
+
+    // One embedding per final line; too-short lines say little about the voice.
+    QJsonArray speakerEmbedding(std::span<const float> samples) const {
+        if (!speaker_ || speakerDim_ <= 0 || samples.size() < size_t(sampleRate * 8 / 10)) return {};
+        std::unique_ptr<const SherpaOnnxOnlineStream, decltype(runtime_.SherpaOnnxDestroyOnlineStream)> stream(
+            runtime_.SherpaOnnxSpeakerEmbeddingExtractorCreateStream(speaker_), runtime_.SherpaOnnxDestroyOnlineStream);
+        if (!stream) return {};
+        runtime_.SherpaOnnxOnlineStreamAcceptWaveform(stream.get(), sampleRate, samples.data(), int32_t(samples.size()));
+        runtime_.SherpaOnnxOnlineStreamInputFinished(stream.get());
+        if (!runtime_.SherpaOnnxSpeakerEmbeddingExtractorIsReady(speaker_, stream.get())) return {};
+        const float* vector = runtime_.SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(speaker_, stream.get());
+        if (!vector) return {};
+        QJsonArray out;
+        for (int i = 0; i < speakerDim_; ++i) out.append(std::round(double(vector[i]) * 10000.0) / 10000.0);
+        runtime_.SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(vector);
+        return out;
     }
 
     void startRealtime(unsigned testDecodeDelayMs) {
@@ -366,6 +411,9 @@ private:
             {"decodeMs", decodeMs}, {"cpuMs", processCpuMs()}, {"forced", segment.forced},
             {"text", keep ? text.value : QString{}}, {"lang", text.language}};
         if (keep && !text.tokenEnds.isEmpty()) event.insert("tokenEnds", text.tokenEnds);
+        if (keep && !segment.partial && speaker_) {
+            if (auto embedding = speakerEmbedding(segment.samples); !embedding.isEmpty()) event.insert("spk", embedding);
+        }
         return writeEvent(event);
     }
 
@@ -602,6 +650,8 @@ private:
     Runtime runtime_;
     const SherpaOnnxOfflineRecognizer* recognizer_ = nullptr;
     const SherpaOnnxVoiceActivityDetector* vad_ = nullptr;
+    const SherpaOnnxSpeakerEmbeddingExtractor* speaker_ = nullptr;
+    int speakerDim_ = 0;
     int model_ = Parakeet;
     QString language_;
     uint64_t epoch_ = 0, segmentId_ = 0;
@@ -648,7 +698,8 @@ int runWorker(unsigned testDecodeDelayMs) {
     const auto settings = QJsonDocument::fromJson(config).object();
     Recognizer worker(output);
     if (!worker.initialize(settings.value("folder").toString(), settings.value("model").toInt(-1),
-                           settings.value("language").toString(), settings.value("threads").toInt(1))) return 3;
+                           settings.value("language").toString(), settings.value("threads").toInt(1),
+                           settings.value("speakers").toBool())) return 3;
     uint64_t epoch = header.epoch;
     worker.reset(epoch);
     worker.startRealtime(testDecodeDelayMs);
@@ -695,6 +746,7 @@ int runFile(int argc, wchar_t** argv) {
     QString directory, language;
     int model = -1;
     int threads = std::clamp(QThread::idealThreadCount() / 4, 1, 4);
+    bool speakers = false;
     for (int i = 3; i < argc; i += 2) {
         const QString key = QString::fromWCharArray(argv[i]);
         const QString value = QString::fromWCharArray(argv[i + 1]);
@@ -705,11 +757,12 @@ int runFile(int argc, wchar_t** argv) {
             else return 2;
         } else if (key == QLatin1String("--asr-lang")) language = value;
         else if (key == QLatin1String("--asr-threads")) threads = value.toInt();
+        else if (key == QLatin1String("--asr-speakers")) speakers = value == QLatin1String("1");
         else return 2;
     }
     if (directory.isEmpty() || model == -1) return 2;
     Recognizer worker(GetStdHandle(STD_OUTPUT_HANDLE));
-    if (!worker.initialize(root(directory), model, language, threads)) return 3;
+    if (!worker.initialize(root(directory), model, language, threads, speakers)) return 3;
     return worker.acceptFile(input) ? 0 : 4;
 }
 }

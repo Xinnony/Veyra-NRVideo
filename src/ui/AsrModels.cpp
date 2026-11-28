@@ -66,6 +66,17 @@ constexpr ModelAsset whisper[]{
      563790207, "b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22",
      whisperFiles, "sherpa-onnx-whisper-turbo/", 1, false, whisperSources}
 };
+// Speaker embeddings for per-character voices: 3D-Speaker CAM++ trained on
+// VoxCeleb (Apache-2.0), exported by sherpa-onnx. 16 kHz like recognition.
+constexpr ModelSource speakerSources[]{
+    {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"},
+};
+constexpr ModelAsset speaker[]{{
+    "speaker/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+    29596979, "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
+    {}, "", 0, true, speakerSources
+}};
 // sherpa-onnx 2.x dropped the espeak-ng text front end that Piper voices need,
 // so the voice worker keeps the last 1.x runtime in its own folder (its own
 // process too: --tts-worker). Recognition stays on runtimeVersion.
@@ -111,6 +122,8 @@ constexpr ModelAsset piper[]{
 }
 
 std::span<const ModelAsset> piperAssets() { return piper; }
+const ModelAsset& speakerAsset() { return speaker[0]; }
+std::span<const ModelAsset> speakerAssets() { return speaker; }
 const char* piperRuntimeVersion() { return ttsRuntimeVersion; }
 
 QString root(const QString& dataDirectory) {

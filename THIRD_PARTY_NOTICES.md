@@ -136,6 +136,27 @@ same-digest GH-Proxy route is the fallback. The voice process verifies the
 files before loading the runtime. Its audio plays on a separate stream to the
 default output, never through the player's renderer or recordings.
 
+### Per-character voices (2026-11-28)
+
+Live translation can give each game character its own voice. The ASR child
+computes a speaker embedding per final line with the sherpa-onnx v2.0.2 runtime
+above; lines are matched on the user's PC against characters the user named.
+Profiles (name, averaged embedding, chosen voices) stay in
+`live-characters.json` in the user's data directory.
+
+- [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ speaker
+  verification model trained on VoxCeleb, Apache-2.0, as the sherpa-onnx export
+  `3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` from the
+  `speaker-recongition-models` release, downloaded on demand and pinned to its
+  SHA-256 in src/ui/AsrModels.cpp (same-digest GH-Proxy fallback).
+
+Optional online voices use the user's own [ElevenLabs](https://elevenlabs.io)
+account through its public REST API (`eleven_flash_v2_5`); no ElevenLabs code is
+bundled. Only the translated text of the line being spoken and the chosen
+voice_id are sent; programme audio never leaves the PC. The API key is kept in
+the Windows Credential Manager of the current user, never in Veyra's settings.
+Voices come from the user's ElevenLabs library; Veyra does not clone voices.
+
 ### On-screen text source: VI Translator capture reading (2026-11-20)
 
 Live translation can read the subtitles drawn on the picture (capture card, PS5

@@ -97,6 +97,49 @@ QtObject {
         property string status: ""
         function downloadModel() { downloading = true }
         function cancelModelDownload() { downloading = false }
+        property bool translateDraft: true
+        property bool voiceEnabled: false
+        property int voiceEngine: 0
+        property string voiceName: ""
+        property int voiceVolume: 100
+        property int voiceDuck: 35
+        property bool piperInstalled: false
+        property bool piperDownloading: false
+        property real piperProgress: 0
+        property real piperBytes: 70000000
+        property string piperStatus: ""
+        property QtObject characters: QtObject {
+            property bool enabled: true
+            property bool modelInstalled: true
+            property bool modelDownloading: false
+            property real modelProgress: 0
+            property real modelBytes: 29596979
+            property string modelStatus: ""
+            property int voiceCount: 2
+            property int unnamedCount: 1
+            property string lastSpeaker: "Jason"
+            property real lastScore: 0.8
+            property bool lastNew: false
+            property bool lastLineAvailable: true
+            property int threshold: 50
+            property var windowsVoices: [{id: "", label: "默认"}, {id: "paul", label: "Paul"}]
+            property bool elevenKeySaved: false
+            property var elevenVoices: []
+            property string elevenDefaultVoice: ""
+            property string elevenStatus: ""
+            property int played: -1
+            property string renamed: ""
+            property ListModel voices: ListModel {
+                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false }
+                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false }
+            }
+            function playVoice(row) { played = row }
+            function renameVoice(row, value) { renamed = value }
+            function removeVoice(row) {}
+            function clearUnnamed() {}
+            function setWindowsVoice(row, id) {}
+            function setElevenVoice(row, id) {}
+        }
     }
     property real playbackRate: 1
     property real volume: 1

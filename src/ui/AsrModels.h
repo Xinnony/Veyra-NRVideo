@@ -18,6 +18,9 @@ std::span<const ModelAsset> assets(int model);
 // aloud (same root folder as ASR, separate runtime).
 std::span<const ModelAsset> piperAssets();
 const char* piperRuntimeVersion();
+// Optional speaker-embedding model (per-character voices); recognition works without it.
+const ModelAsset& speakerAsset();
+std::span<const ModelAsset> speakerAssets();
 bool verify(const QString& root, int model, bool contents);
 QString whisperLanguage(const QString& language);
 

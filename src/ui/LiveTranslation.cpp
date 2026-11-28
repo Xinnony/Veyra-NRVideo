@@ -3,6 +3,7 @@
 // On-screen OCR and subtitle presentation follow VI Translator (MIT).
 #include <winsock2.h>
 #include "LiveTranslation.h"
+#include "ElevenLabsVoice.h"
 #include "WinCaptionReader.h"
 #include "LocalWorkerJob.h"
 #include "veyra/Log.h"
@@ -176,7 +177,7 @@ QRectF boundedRegion(QRectF r) {
 LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     : QObject(parent), assets_(directory), asr_(directory),
       settings_(QDir(directory).filePath(QStringLiteral("live-translation.ini")), QSettings::IniFormat),
-      piper_(directory) {
+      piper_(directory), characters_(directory) {
     provider_ = std::clamp(settings_.value(QStringLiteral("provider"), int(Local)).toInt(), int(Local), int(MyMemory));
     sourceLanguage_ = settings_.value(QStringLiteral("source")).toString();
     targetLanguage_ = settings_.value(QStringLiteral("target"), QLocale().bcp47Name()).toString();
@@ -207,7 +208,7 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     voiceVolume_ = std::clamp(settings_.value(QStringLiteral("voiceVolume"), 100).toInt(), 0, 100);
     voiceDuck_ = std::clamp(settings_.value(QStringLiteral("voiceDuck"), 35).toInt(), 0, 100);
     voiceEngine_ = std::clamp(settings_.value(QStringLiteral("voiceEngine"), int(WindowsVoice)).toInt(),
-                              int(WindowsVoice), int(PiperVoiceEngine));
+                              int(WindowsVoice), int(ElevenLabsEngine));
     // The voice thread reports from its own thread; hop to this one before touching state.
     voice_ = std::make_unique<SpeechVoice>(&makeWindowsSynth, [this](bool speaking) {
         QMetaObject::invokeMethod(this, [this, speaking] { setVoiceSpeaking(speaking); }, Qt::QueuedConnection);
@@ -216,6 +217,20 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     voice_->setVolume(float(voiceVolume_) / 100.0f);
     piper_.setVolume(float(voiceVolume_) / 100.0f);
     connect(&piper_, &PiperVoice::speakingChanged, this, &LiveTranslation::setVoiceSpeaking);
+    characters_.setLanguage(targetLanguage_);
+    rebuildElevenLabs();
+    connect(&characters_, &CharacterVoices::elevenChanged, this, [this] {
+        rebuildElevenLabs();
+        updateVoiceName();
+        emit changed();
+    });
+    // The recognizer computes fingerprints only while character voices are in use.
+    connect(&characters_, &CharacterVoices::changed, this, [this] { asr_.setSpeakers(characters_.active()); });
+    asr_.setSpeakers(characters_.active());
+    connect(&asr_, &LiveAsr::speakerEmbedding, this,
+            [this](qint64 beginUs, qint64 endUs, const std::vector<float>& embedding, const std::vector<float>& clip) {
+        characters_.addLine(beginUs, endUs, embedding, clip);
+    });
     connect(&piper_, &PiperVoice::changed, this, [this] {
         updateVoiceEngine();
         emit changed();
@@ -303,7 +318,9 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
 LiveTranslation::~LiveTranslation() {
     // Joins the voice thread while this object is still whole.
     voice_.reset();
+    eleven_.reset();
     piper_.disconnect(this);
+    characters_.disconnect(this);
     reader_.disconnect(this);
     server_.disconnect(this);
     asr_.disconnect(this);
@@ -564,6 +581,8 @@ void LiveTranslation::setTargetLanguage(QString value) {
     targetLanguage_ = std::move(value);
     settings_.setValue(QStringLiteral("target"), targetLanguage_);
     voice_->setLanguage(targetLanguage_.toStdWString());
+    if (eleven_) eleven_->setLanguage(targetLanguage_.toStdWString());
+    characters_.setLanguage(targetLanguage_);
     updateVoiceEngine();
     resetCaption();
     emit changed();
@@ -668,6 +687,7 @@ void LiveTranslation::setVoiceVolume(int value) {
     settings_.setValue(QStringLiteral("voiceVolume"), value);
     voice_->setVolume(float(value) / 100.0f);
     piper_.setVolume(float(value) / 100.0f);
+    if (eleven_) eleven_->setVolume(float(value) / 100.0f);
     emit changed();
 }
 
@@ -681,12 +701,13 @@ void LiveTranslation::setVoiceDuck(int value) {
 }
 
 void LiveTranslation::setVoiceEngine(int value) {
-    value = std::clamp(value, int(WindowsVoice), int(PiperVoiceEngine));
+    value = std::clamp(value, int(WindowsVoice), int(ElevenLabsEngine));
     if (voiceEngine_ == value) return;
     voiceEngine_ = value;
     settings_.setValue(QStringLiteral("voiceEngine"), value);
     voice_->cancel();
     piper_.cancel();
+    if (eleven_) eleven_->cancel();
     updateVoiceEngine();
     emit changed();
 }
@@ -704,14 +725,38 @@ void LiveTranslation::updateVoiceEngine() {
 }
 
 void LiveTranslation::updateVoiceName() {
+    if (useElevenLabs()) {
+        const auto name = characters_.elevenVoiceName(characters_.elevenDefaultVoice());
+        voiceName_ = QStringLiteral("ElevenLabs · ") + (name.isEmpty() ? characters_.elevenDefaultVoice() : name);
+        return;
+    }
     voiceName_ = usePiper() ? QStringLiteral("Piper · SIWIS (fr_FR)")
                             : QString::fromStdWString(SpeechVoice::windowsVoiceNameFor(targetLanguage_.toStdWString()));
 }
 
-void LiveTranslation::speakLine(const QString& line) {
+// Without a saved key or a default voice the Windows voice keeps reading.
+bool LiveTranslation::useElevenLabs() const {
+    return voiceEngine_ == ElevenLabsEngine && eleven_ != nullptr;
+}
+
+void LiveTranslation::rebuildElevenLabs() {
+    eleven_.reset();
+    if (!characters_.elevenKeySaved() || characters_.elevenDefaultVoice().isEmpty()) return;
+    const auto key = characters_.elevenKey();
+    const auto voice = characters_.elevenDefaultVoice().toStdWString();
+    eleven_ = std::make_unique<SpeechVoice>([key, voice] { return elevenlabs::makeSynth(key, voice); }, [this](bool speaking) {
+        QMetaObject::invokeMethod(this, [this, speaking] { setVoiceSpeaking(speaking); }, Qt::QueuedConnection);
+    });
+    eleven_->setLanguage(targetLanguage_.toStdWString());
+    eleven_->setVolume(float(voiceVolume_) / 100.0f);
+}
+
+void LiveTranslation::speakLine(const QString& line, qint64 endUs) {
     if (!voiceEnabled_ || !enabled_ || line.trimmed().isEmpty()) return;
-    if (usePiper()) piper_.speak(line.trimmed());
-    else voice_->speak(line.trimmed().toStdWString());
+    const auto text = line.trimmed();
+    if (useElevenLabs()) eleven_->speak(text.toStdWString(), characters_.elevenVoiceFor(endUs).toStdWString());
+    else if (usePiper()) piper_.speak(text);
+    else voice_->speak(text.toStdWString(), characters_.windowsVoiceFor(endUs).toStdWString());
 }
 
 void LiveTranslation::setVoiceSpeaking(bool speaking) {
@@ -1003,7 +1048,7 @@ void LiveTranslation::advanceSpeech(qint64 now) {
                 log::info("live-translate", std::format("test-id={} delayMs={} text={}", row.work.id, delayMs,
                     row.translated.toStdString()));
             setStatus(tr("实时翻译运行中"));
-            speakLine(row.translated);
+            speakLine(row.translated, row.work.sentence.endUs);
         }
         speechShown_ = std::move(row);
         emit captionChanged();
@@ -1039,7 +1084,7 @@ void LiveTranslation::displayTranslation(const Work& work, QString translation) 
     if (qEnvironmentVariableIntValue("VEYRA_TEST_LIVE_TEXT_LOG") == 1)
         log::info("live-translate", std::format("test-id={} delayMs={} text={}", work.id, delayMs, row->translated.toStdString()));
     setStatus(tr("实时翻译运行中"));
-    if (first) speakLine(row->translated);
+    if (first) speakLine(row->translated, work.sentence.endUs);
     emit captionChanged();
 }
 
@@ -1072,6 +1117,7 @@ void LiveTranslation::discardHiddenWork() {
 void LiveTranslation::resetCaption() {
     // Seek, source change or language change: what was queued no longer matches the picture.
     if (voice_) voice_->cancel();
+    if (eleven_) eleven_->cancel();
     piper_.cancel();
     stepDuck();
     cancelRequest();

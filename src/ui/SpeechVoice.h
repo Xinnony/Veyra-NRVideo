@@ -32,8 +32,15 @@ public:
     virtual ~SpeechSynth() = default;
     // False when no voice exists for this BCP-47 language.
     virtual bool setLanguage(const std::wstring& language) = 0;
+    // A specific voice of this engine for the next lines (engine-defined key);
+    // empty = the language's default voice. False keeps the language default.
+    virtual bool setVoice(const std::wstring& voice) { return voice.empty(); }
     // rate: 1 = normal speed.
     virtual std::optional<SpeechAudio> synthesize(const std::wstring& text, double rate) = 0;
+};
+
+struct VoiceChoice {
+    std::wstring id, name, language;
 };
 
 // Built on the voice thread, which has joined the multi-threaded apartment.
@@ -53,13 +60,16 @@ public:
     // Display name of the Windows voice used for a BCP-47 language
     // ("fr", "fr-FR", "zh-CN"...), empty when Windows has none installed.
     static std::wstring windowsVoiceNameFor(const std::wstring& language);
+    // Installed Windows voices of a language (all when empty); id is a setVoice key.
+    static std::vector<VoiceChoice> windowsVoices(const std::wstring& language);
 
     void setLanguage(std::wstring language);
     // 0..1, applied to the voice stream only.
     void setVolume(float volume);
     // Queues one line. While a line is playing at most two wait; a newer line
     // replaces the oldest waiting one so the voice stays close to the picture.
-    void speak(std::wstring text);
+    // voice: engine-specific key (character voice), empty for the default.
+    void speak(std::wstring text, std::wstring voice = {});
     // Drops everything queued and stops the line being played.
     void cancel();
 

@@ -43,7 +43,7 @@ LiveAsr::LiveAsr(const QString& directory)
         if (!job_) { fail(QStringLiteral("job")); return; }
         sentEpoch_ = epoch_;
         const auto settings = QJsonDocument(QJsonObject{{"folder", root_}, {"model", model_},
-            {"language", language_}, {"threads", threads_}}).toJson(QJsonDocument::Compact);
+            {"language", language_}, {"threads", threads_}, {"speakers", speakers_}}).toJson(QJsonDocument::Compact);
         if (process_.write(asr::frame(asr::FrameType::Config, sentEpoch_, 0, settings)) <= 0)
             fail(QStringLiteral("pipe"));
     });
@@ -81,6 +81,13 @@ void LiveAsr::configure(int model, const QString& language, int threads, int req
     stop();
     failed_ = false;
     emit changed();
+}
+
+void LiveAsr::setSpeakers(bool enabled) {
+    if (speakers_ == enabled) return;
+    speakers_ = enabled;
+    stop();
+    failed_ = false;
 }
 
 void LiveAsr::setEnabled(bool enabled) {
@@ -177,6 +184,34 @@ void LiveAsr::resetStream() {
     renderer_ = nullptr;
     lastAudioEndUs_ = 0;
     gapPending_ = false;
+    heard_.clear();
+    heardSamples_ = 0;
+}
+
+void LiveAsr::remember(qint64 playoutUs, const std::vector<float>& pcm) {
+    if (!speakers_ || pcm.empty()) return;
+    constexpr size_t keepSamples = size_t(asr::sampleRate) * 30;
+    heard_.push_back({playoutUs, pcm});
+    heardSamples_ += pcm.size();
+    while (heardSamples_ > keepSamples && !heard_.empty()) {
+        heardSamples_ -= heard_.front().pcm.size();
+        heard_.pop_front();
+    }
+}
+
+std::vector<float> LiveAsr::clip(qint64 beginUs, qint64 endUs) const {
+    constexpr qint64 maxClipUs = 6000000;
+    endUs = std::min(endUs, beginUs + maxClipUs);
+    std::vector<float> out;
+    for (const auto& chunk : heard_) {
+        const qint64 chunkEnd = chunk.playoutUs + qint64(chunk.pcm.size()) * 1000000 / asr::sampleRate;
+        if (chunkEnd <= beginUs || chunk.playoutUs >= endUs) continue;
+        const auto first = size_t(std::max<qint64>(0, (beginUs - chunk.playoutUs) * asr::sampleRate / 1000000));
+        const auto last = size_t(std::clamp<qint64>((endUs - chunk.playoutUs) * asr::sampleRate / 1000000,
+                                                    0, qint64(chunk.pcm.size())));
+        if (first < last) out.insert(out.end(), chunk.pcm.begin() + qsizetype(first), chunk.pcm.begin() + qsizetype(last));
+    }
+    return out;
 }
 
 bool LiveAsr::sendStreamMarker() {
@@ -254,6 +289,7 @@ void LiveAsr::tick() {
         if (!sendStreamMarker()) return;
         if (!resampler_.convert(block, samples_)) { fail(QStringLiteral("resample")); return; }
         if (samples_.empty()) continue;
+        remember(block.playoutUs, samples_);
         const QByteArrayView pcm(reinterpret_cast<const char*>(samples_.data()), qsizetype(samples_.size() * sizeof(float)));
         if (pcm.size() > maxPcmBlockBytes) { fail(QStringLiteral("audio-window")); return; }
         inFlightBytes_ += uint32_t(pcm.size());
@@ -278,9 +314,10 @@ void LiveAsr::readOutput() {
         if (type == QLatin1String("ready")) {
             ready_ = true;
             workerCpuMs_ = previousWorkerCpuMs_ = event.value("cpuMs").toInteger();
-            log::info("live-asr", std::format("ready model={} threads={} requestedThreads={} runtime={} loadMs={}", model_,
+            log::info("live-asr", std::format("ready model={} threads={} requestedThreads={} runtime={} loadMs={} speakers={}", model_,
                 event.value("threads").toInt(), requestedThreads_,
-                event.value("version").toString().toStdString(), event.value("loadMs").toInteger()));
+                event.value("version").toString().toStdString(), event.value("loadMs").toInteger(),
+                event.value("speakers").toBool()));
             continue;
         }
         if (type == QLatin1String("error")) {
@@ -322,6 +359,13 @@ void LiveAsr::readOutput() {
         }
         const auto text = event.value("text").toString();
         if (final && text.isEmpty()) ++emptyResults_;
+        if (final && event.contains(QStringLiteral("spk"))) {
+            const auto values = event.value(QStringLiteral("spk")).toArray();
+            std::vector<float> embedding;
+            embedding.reserve(size_t(values.size()));
+            for (const auto& value : values) embedding.push_back(float(value.toDouble()));
+            if (!embedding.empty()) emit speakerEmbedding(beginUs, endUs, embedding, clip(beginUs, endUs));
+        }
         auto update = speechText_.update(event.value("segment").toInteger(), beginUs, endUs, text, final);
         emit draftText(update.draft);
         if (update.committed.isEmpty()) continue;

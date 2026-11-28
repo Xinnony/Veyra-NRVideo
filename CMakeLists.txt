@@ -1418,6 +1418,8 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/SpeechVoice.cpp src/ui/SpeechVoice.h
     src/ui/PiperVoice.cpp src/ui/PiperVoice.h
     src/ui/TtsWorker.cpp src/ui/TtsWorker.h
+    src/ui/CharacterVoices.cpp src/ui/CharacterVoices.h
+    src/ui/ElevenLabsVoice.cpp src/ui/ElevenLabsVoice.h
     src/ui/AsrAudioTap.cpp src/ui/AsrAudioTap.h
     src/ui/AsrModels.cpp src/ui/AsrModels.h
     src/ui/AsrWorker.cpp src/ui/AsrWorker.h
@@ -1509,7 +1511,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
   # Widgets is needed only for QFileDialog: the native file picker is the one
   # piece of the old shell worth keeping, and its own dialog is what users
   # expect from a desktop app. No QWidget UI is created.
-  target_link_libraries(veyra_qml_bridge PUBLIC veyra_engine Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network PRIVATE shell32 ole32 oleaut32 uiautomationcore iphlpapi ws2_32 windowsapp ${FFMPEG_LIBRARIES})
+  target_link_libraries(veyra_qml_bridge PUBLIC veyra_engine Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Network PRIVATE shell32 ole32 oleaut32 uiautomationcore iphlpapi ws2_32 windowsapp winhttp advapi32 ${FFMPEG_LIBRARIES})
   add_executable(veyra_playlist_tests tests/unit/PlaylistModelTests.cpp src/ui/PlaylistModel.cpp include/veyra/ui/PlaylistModel.h)
   set_target_properties(veyra_playlist_tests PROPERTIES AUTOMOC ON)
   target_compile_features(veyra_playlist_tests PRIVATE cxx_std_20)
