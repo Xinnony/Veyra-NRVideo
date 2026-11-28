@@ -6,7 +6,6 @@
 namespace veyra::ui {
 namespace asr {
 
-inline constexpr auto runtimeVersion = "2.0.2";
 inline constexpr int sampleRate = 16000;
 inline constexpr int inputRate = 48000;
 inline constexpr int modelCount = 2;
@@ -21,6 +20,7 @@ const char* piperRuntimeVersion();
 // Optional speaker-embedding model (per-character voices); recognition works without it.
 const ModelAsset& speakerAsset();
 std::span<const ModelAsset> speakerAssets();
+const ModelAsset* installedRuntime(const QString& folder, bool contents);
 bool verify(const QString& root, int model, bool contents);
 QString whisperLanguage(const QString& language);
 
