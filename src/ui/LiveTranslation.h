@@ -79,8 +79,19 @@ class LiveTranslation final : public QObject {
     Q_PROPERTY(double piperVoicesProgress READ piperVoicesProgress NOTIFY changed)
     Q_PROPERTY(qint64 piperVoicesBytes READ piperVoicesBytes NOTIFY changed)
     Q_PROPERTY(QString piperVoicesStatus READ piperVoicesStatus NOTIFY changed)
+    // The second Piper pack: Tjiho 1-2.
+    Q_PROPERTY(bool piperMoreInstalled READ piperMoreInstalled NOTIFY changed)
+    Q_PROPERTY(bool piperMoreDownloading READ piperMoreDownloading NOTIFY changed)
+    Q_PROPERTY(double piperMoreProgress READ piperMoreProgress NOTIFY changed)
+    Q_PROPERTY(qint64 piperMoreBytes READ piperMoreBytes NOTIFY changed)
+    Q_PROPERTY(QString piperMoreStatus READ piperMoreStatus NOTIFY changed)
     // A new subtitle line cuts what the voice is still saying (screen text only).
     Q_PROPERTY(bool voiceInterrupt READ voiceInterrupt WRITE setVoiceInterrupt NOTIFY changed)
+    // Piper worker state for the voice lists: base voice ready, the extra voice
+    // models loaded (piperVoiceAssets indexes) and the one loading (-2: none).
+    Q_PROPERTY(bool piperReady READ piperReady NOTIFY changed)
+    Q_PROPERTY(QVariantList piperLoaded READ piperLoaded NOTIFY changed)
+    Q_PROPERTY(int piperLoading READ piperLoading NOTIFY changed)
     // Per-character voices (speaker recognition, character list, ElevenLabs key).
     Q_PROPERTY(QObject* characters READ characterVoices CONSTANT)
     Q_PROPERTY(QString apiBase READ apiBase WRITE setApiBase NOTIFY changed)
@@ -152,7 +163,21 @@ public:
     double piperVoicesProgress() const { return piper_.voicesProgress(); }
     qint64 piperVoicesBytes() const { return piper_.voicesBytes(); }
     QString piperVoicesStatus() const { return piper_.voicesStatus(); }
+    bool piperMoreInstalled() const { return piper_.moreInstalled(); }
+    bool piperMoreDownloading() const { return piper_.moreDownloading(); }
+    double piperMoreProgress() const { return piper_.moreProgress(); }
+    qint64 piperMoreBytes() const { return piper_.moreBytes(); }
+    QString piperMoreStatus() const { return piper_.moreStatus(); }
     bool voiceInterrupt() const { return voiceInterrupt_; }
+    bool piperReady() const { return piper_.ready(); }
+    QVariantList piperLoaded() const {
+        QVariantList list;
+        for (const int model : piper_.loadedModels()) list << model;
+        return list;
+    }
+    int piperLoading() const { return piper_.loadingModel(); }
+    // While the dialog is open: Piper runs and preloads its voices, so trying one is instant.
+    Q_INVOKABLE void setVoicesWarm(bool value);
     void setVoiceInterrupt(bool value);
     QString apiBase() const { return apiBase_; }
     QString apiModel() const { return apiModel_; }
@@ -195,6 +220,8 @@ public:
     Q_INVOKABLE void cancelPiperDownload() { piper_.cancelDownload(); }
     Q_INVOKABLE void downloadPiperVoices() { piper_.downloadVoices(); }
     Q_INVOKABLE void cancelPiperVoicesDownload() { piper_.cancelVoicesDownload(); }
+    Q_INVOKABLE void downloadPiperMore() { piper_.downloadMore(); }
+    Q_INVOKABLE void cancelPiperMoreDownload() { piper_.cancelMoreDownload(); }
     void setApiBase(QString value);
     void setApiModel(QString value);
     Q_INVOKABLE void setApiKey(const QString& value);
@@ -289,6 +316,7 @@ private:
     QNetworkAccessManager remoteNetwork_, localNetwork_;
     QProcess reader_, server_;
     QTimer timer_, duckTimer_;
+    QTimer piperPreview_; // keeps Piper running a minute after a preview
     std::unique_ptr<SpeechVoice> voice_;
     PiperVoice piper_;
     CharacterVoices characters_;
@@ -330,7 +358,7 @@ private:
     QString draftSource_, draftWanted_, draftTranslated_, draftShownFor_;
     qint64 nextDraftAt_ = 0;
     bool translateDraft_ = true;
-    bool voiceOnly_ = false, readNames_ = false, voiceInterrupt_ = false;
+    bool voiceOnly_ = false, readNames_ = false, voiceInterrupt_ = false, voicesWarm_ = false;
     QString screenSpoken_; // voice-only: the last line read, letters only
     qint64 speechSwapAt_ = 0, speechBurstSwapAt_ = 0, speechHideAt_ = 0, draftHideAt_ = 0;
     QStringList context_;

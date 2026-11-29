@@ -4,6 +4,7 @@
 #include "veyra/Log.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <format>
@@ -13,7 +14,7 @@ namespace veyra::ui {
 
 PiperVoice::PiperVoice(const QString& dataDirectory, QObject* parent)
     : QObject(parent), root_(asr::root(dataDirectory)), assets_(root_, asr::piperAssets()),
-      extras_(root_, asr::piperVoiceAssets()) {
+      extras_(root_, asr::piperVoicePack(0)), more_(root_, asr::piperVoicePack(1)) {
     process_.setStandardErrorFile(QProcess::nullDevice());
     process_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags |= CREATE_NO_WINDOW;
@@ -26,19 +27,28 @@ PiperVoice::PiperVoice(const QString& dataDirectory, QObject* parent)
         emit changed();
     });
     // New voices are found by a fresh worker (it checks the files of a voice once).
-    connect(&extras_, &ModelAssets::changed, this, [this] {
-        if (!extras_.downloading() && extras_.installed() && process_.state() != QProcess::NotRunning) {
-            stop();
-            if (active_) start();
-        }
-        emit changed();
-    });
+    for (auto* pack : {&extras_, &more_}) {
+        connect(pack, &ModelAssets::changed, this, [this, pack] {
+            if (!pack->downloading() && pack->installed() && process_.state() != QProcess::NotRunning) {
+                stop();
+                if (active_) start();
+            }
+            emit changed();
+        });
+    }
+    // An earlier version offered the MLS voices (77 MB), left out since: not
+    // intelligible French. Its folder, inside Veyra's own voice cache, goes.
+    if (QDir mls(QDir(root_).filePath(QStringLiteral("voices/piper-fr_FR-mls-medium"))); mls.exists()) {
+        const bool removed = mls.removeRecursively();
+        log::info("live-voice", std::format("removed the MLS voices folder ok={}", removed));
+    }
     connect(&process_, &QProcess::started, this, [this] {
         if (!active_ || stopping_) { process_.kill(); return; }
         job_ = attachLocalWorkerJob(DWORD(process_.processId()));
         if (!job_) { stop(); failed_ = true; error_ = QStringLiteral("job"); emit changed(); return; }
         send({{"folder", root_}, {"threads", 2}});
         send({{"volume", double(volume_)}});
+        for (const auto& message : std::exchange(pending_, {})) send(message);
     });
     connect(&process_, &QProcess::readyReadStandardOutput, this, &PiperVoice::readOutput);
     connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -82,6 +92,10 @@ void PiperVoice::downloadVoices() {
     if (assets_.installed()) extras_.download();
 }
 
+void PiperVoice::downloadMore() {
+    if (assets_.installed()) more_.download();
+}
+
 void PiperVoice::setActive(bool active) {
     if (active_ == active) return;
     active_ = active;
@@ -99,6 +113,8 @@ void PiperVoice::setActive(bool active) {
 void PiperVoice::start() {
     if (process_.state() != QProcess::NotRunning) return;
     ready_ = false;
+    loaded_.clear();
+    loading_ = -2;
     stopping_ = false;
     lines_.clear();
     process_.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--tts-worker")});
@@ -107,6 +123,9 @@ void PiperVoice::start() {
 
 void PiperVoice::stop() {
     ready_ = false;
+    pending_.clear();
+    loaded_.clear();
+    loading_ = -2;
     if (job_) CloseHandle(std::exchange(job_, nullptr));
     if (process_.state() == QProcess::NotRunning) return;
     stopping_ = true;
@@ -130,6 +149,20 @@ void PiperVoice::readOutput() {
         } else if (message.contains(QStringLiteral("ready"))) {
             ready_ = true;
             log::info("live-voice", "piper voice ready");
+            send({{"preload", true}});
+            emit changed();
+        } else if (message.contains(QStringLiteral("loading"))) {
+            loading_ = message.value(QStringLiteral("loading")).toInt();
+            emit changed();
+        } else if (message.contains(QStringLiteral("loaded"))) {
+            const int model = message.value(QStringLiteral("loaded")).toInt();
+            if (message.value(QStringLiteral("ok")).toBool() && !loaded_.contains(model)) loaded_.append(model);
+            if (loading_ == model) loading_ = -2;
+            emit changed();
+        } else if (message.contains(QStringLiteral("preloaded"))) {
+            loading_ = -2;
+            log::info("live-voice", std::format("piper voices preloaded models={}", loaded_.size()));
+            emit changed();
         } else if (message.contains(QStringLiteral("error"))) {
             error_ = message.value(QStringLiteral("error")).toString();
             log::warn("live-voice", std::format("piper worker error={} code={}", error_.toStdString(),
@@ -144,6 +177,14 @@ void PiperVoice::speak(const QString& line, const QString& voice, bool interrupt
     QJsonObject message{{"speak", line}};
     if (!voice.isEmpty()) message.insert(QStringLiteral("voice"), voice);
     if (interrupt) message.insert(QStringLiteral("interrupt"), true);
+    if (process_.state() != QProcess::Running) {
+        // Starting (a preview just switched Piper on): said once the worker runs.
+        if (!active_) return;
+        if (interrupt) pending_.clear();
+        while (pending_.size() >= 2) pending_.removeFirst();
+        pending_.append(message);
+        return;
+    }
     send(message);
 }
 void PiperVoice::cancel() { send({{"cancel", true}}); }

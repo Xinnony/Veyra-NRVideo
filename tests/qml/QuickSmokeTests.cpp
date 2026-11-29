@@ -118,11 +118,20 @@ QtObject {
         property bool voiceOnly: false
         property bool readNames: false
         property bool voiceInterrupt: false
+        property bool piperReady: false
+        property var piperLoaded: []
+        property int piperLoading: -2
+        function setVoicesWarm(value) {}
         property bool piperVoicesInstalled: false
         property bool piperVoicesDownloading: false
         property real piperVoicesProgress: 0
         property real piperVoicesBytes: 64856772
         property string piperVoicesStatus: ""
+        property bool piperMoreInstalled: false
+        property bool piperMoreDownloading: false
+        property real piperMoreProgress: 0
+        property real piperMoreBytes: 42062801
+        property string piperMoreStatus: ""
         property int voiceEngine: 0
         property string voiceName: ""
         property int voiceVolume: 100
@@ -165,6 +174,7 @@ QtObject {
             function setGender(row, g) {}
             function setTune(row, p, r, s, st) {}
             function setPiperVoice(row, id) {}
+            function previewVoiceAs(row, id) {}
             property var piperVoices: [{id: "", label: ""}, {id: "siwis", label: "Siwis", gender: 2, languages: ["fr"]}]
             function previewVoice(row) {}
             property bool autoVoices: true

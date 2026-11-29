@@ -127,7 +127,16 @@ DialogLayer {
         return [{id: "target", label: qsTr("目标语言（%1）").arg(languageName(targetPrimary))},
                 {id: "", label: qsTr("所有语言")}].concat(codes.map(c => ({id: c, label: languageName(c)})))
     }
-    readonly property var voiceGenderOptions: [{id: "0", label: qsTr("男女都显示")}, {id: "1", label: qsTr("男声")}, {id: "2", label: qsTr("女声")}]
+    readonly property var voiceGenderOptions: [{id: "0", label: qsTr("男女都显示")}, {id: "1", label: "\u2642 " + qsTr("男声")},
+                                               {id: "2", label: "\u2640 " + qsTr("女声")}]
+    // The filters shown inside each character's voice list.
+    readonly property var voiceMenuFilters: [
+        {id: "language", value: voiceLanguageFilter, options: voiceLanguageOptions},
+        {id: "gender", value: String(voiceGenderFilter), options: voiceGenderOptions}
+    ]
+    // Piper runs while this dialog is open, so its voices load in the background.
+    readonly property bool piperWarm: shown && piperEngine
+    onPiperWarmChanged: if (translation) translation.setVoicesWarm(piperWarm)
     function voicesFor(language) {
         return allVoiceChoices.filter(v => v.id === "" || (
             (language === "" || (v.languages || []).indexOf(language) >= 0) &&
@@ -137,7 +146,23 @@ DialogLayer {
         const language = voiceLanguageFilter === "target" ? targetPrimary : voiceLanguageFilter
         const list = voicesFor(language)
         // ElevenLabs voices often list no language: the target filter then shows them all.
-        return list.length <= 1 && voiceLanguageFilter === "target" ? voicesFor("") : list
+        const shown = list.length <= 1 && voiceLanguageFilter === "target" ? voicesFor("") : list
+        return withBadges(shown)
+    }
+    // Badges: the voice's region ("fr-FR" -> FR, "en" -> EN) and ♂ / ♀ when its gender is known.
+    function withBadges(list) {
+        return list.map(v => {
+            const tags = []
+            const locale = String(v.locale || "")
+            if (locale.length) tags.push({text: (locale.split("-")[1] || locale).toUpperCase(), kind: ""})
+            if (v.gender === 1) tags.push({text: "\u2642", kind: "exp"})
+            else if (v.gender === 2) tags.push({text: "\u2640", kind: "acc"})
+            // A Piper voice whose model is loading now gets a spinner.
+            const busy = v.model !== undefined && piperEngine && translation !== null
+                && (v.model < 0 ? !translation.piperReady && translation.piperLoading === -2 && piperWarm
+                                : translation.piperLoading === v.model)
+            return tags.length || busy ? Object.assign({}, v, {tags: tags, busy: busy}) : v
+        })
     }
     // The game's subtitles are already translated: only read them aloud, one voice per "Name:".
     readonly property bool voiceOnly: screenSource && translation !== null && translation.voiceOnly === true
@@ -676,6 +701,32 @@ DialogLayer {
                 value: root.translation ? root.translation.piperVoicesProgress : 0
             }
             VRow {
+                objectName: "live-translation-piper-more"
+                visible: root.supported && root.translation && root.translation.voiceEnabled
+                    && root.translation.voiceEngine === 1 && root.translation.piperInstalled
+                label: root.translation && root.translation.piperMoreInstalled ? qsTr("Tjiho 语音已就绪")
+                                                                                : qsTr("Tjiho 语音")
+                hintBelow: true
+                hint: (root.translation && root.translation.piperMoreStatus.length > 0
+                        ? root.translation.piperMoreStatus + " · " : "")
+                    + qsTr("Tjiho 1、2：同一男声的两种训练（AGPL-3.0）· 法语 · 本机运行")
+                    + qsTr(" · 首次下载 %1 MB").arg(root.translation ? Math.ceil(root.translation.piperMoreBytes / 1000000) : 0)
+                VButton {
+                    objectName: "live-translation-piper-more-download"
+                    text: root.translation && root.translation.piperMoreDownloading ? qsTr("取消下载") : qsTr("下载语音")
+                    enabled: root.translation && (!root.translation.piperMoreInstalled || root.translation.piperMoreDownloading)
+                    onClicked: {
+                        if (root.translation.piperMoreDownloading) root.translation.cancelPiperMoreDownload()
+                        else root.translation.downloadPiperMore()
+                    }
+                }
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: root.translation !== null && root.translation.voiceEnabled && root.translation.piperMoreDownloading
+                value: root.translation ? root.translation.piperMoreProgress : 0
+            }
+            VRow {
                 objectName: "live-translation-voice-interrupt"
                 visible: root.supported && root.screenSource && root.translation && root.translation.voiceEnabled
                 label: qsTr("新字幕出现时打断朗读")
@@ -743,7 +794,7 @@ DialogLayer {
                 RowLayout {
                     VSelect {
                         implicitWidth: 230
-                        options: root.chars ? root.chars.elevenVoices : []
+                        options: root.chars ? root.withBadges(root.chars.elevenVoices) : []
                         value: root.chars ? root.languageLabel(options, root.chars.elevenDefaultVoice) : ""
                         onPicked: id => { root.chars.elevenDefaultVoice = id }
                     }
@@ -881,37 +932,6 @@ DialogLayer {
                 font.pixelSize: Theme.fsBody
                 wrapMode: Text.Wrap
             }
-            // Which voices the pickers below offer: by language and by gender.
-            RowLayout {
-                objectName: "live-translation-voice-filters"
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                Layout.bottomMargin: 4
-                visible: root.chars !== null && root.chars.voiceCount > 0
-                spacing: 8
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("语音列表筛选")
-                    color: Theme.t2
-                    font.family: Theme.fontUi
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                }
-                VSelect {
-                    objectName: "live-translation-voice-language-filter"
-                    implicitWidth: 170
-                    options: root.voiceLanguageOptions
-                    value: root.languageLabel(options, root.voiceLanguageFilter)
-                    onPicked: id => { root.voiceLanguageFilter = id }
-                }
-                VSelect {
-                    objectName: "live-translation-voice-gender-filter"
-                    implicitWidth: 120
-                    options: root.voiceGenderOptions
-                    value: root.languageLabel(options, String(root.voiceGenderFilter))
-                    onPicked: id => { root.voiceGenderFilter = Number(id) }
-                }
-            }
             Repeater {
                 objectName: "live-translation-voices"
                 model: root.charactersReady ? root.chars.voices : null
@@ -1000,6 +1020,14 @@ DialogLayer {
                                 value: root.languageLabel(root.allVoiceChoices,
                                     root.elevenEngine ? voiceRow.elevenVoice
                                     : root.piperEngine ? voiceRow.piperVoice : voiceRow.windowsVoice)
+                                menuFilters: root.voiceMenuFilters
+                                onFilterPicked: (f, o) => {
+                                    if (f === "language") root.voiceLanguageFilter = o
+                                    else root.voiceGenderFilter = Number(o)
+                                }
+                                optionAction: "play"
+                                optionActionTip: qsTr("用这个语音试听")
+                                onOptionActionTriggered: id => root.chars.previewVoiceAs(voiceRow.index, id)
                                 onPicked: id => {
                                     if (root.elevenEngine) root.chars.setElevenVoice(voiceRow.index, id)
                                     else if (root.piperEngine) root.chars.setPiperVoice(voiceRow.index, id)

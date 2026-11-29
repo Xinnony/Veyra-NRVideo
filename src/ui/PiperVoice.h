@@ -35,6 +35,20 @@ public:
     QString voicesStatus() const { return extras_.status(); }
     void downloadVoices();
     void cancelVoicesDownload() { extras_.cancel(); }
+    // The second pack: Tjiho 1-2.
+    bool moreInstalled() const { return more_.installed(); }
+    bool moreDownloading() const { return more_.downloading(); }
+    double moreProgress() const { return double(more_.received()) / double(std::max<qint64>(1, more_.totalBytes())); }
+    qint64 moreBytes() const { return more_.totalBytes(); }
+    QString moreStatus() const { return more_.status(); }
+    void downloadMore();
+    void cancelMoreDownload() { more_.cancel(); }
+
+    // Worker running and its base voice loaded; the extra voice models it has
+    // loaded (asr::piperVoiceAssets indexes) and the one loading now (-2: none).
+    bool ready() const { return ready_; }
+    const QList<int>& loadedModels() const { return loaded_; }
+    int loadingModel() const { return loading_; }
 
     void setActive(bool active);
     // voice: a Piper voice key (see asr::piperVoices), empty for the base voice.
@@ -56,9 +70,13 @@ private:
     const QString root_;
     ModelAssets assets_;
     ModelAssets extras_;
+    ModelAssets more_;
     QProcess process_;
     HANDLE job_ = nullptr;
     QByteArray lines_;
+    QList<QJsonObject> pending_; // lines said before the worker started
+    QList<int> loaded_;
+    int loading_ = -2;
     QString error_;
     float volume_ = 1.0f;
     bool active_ = false, ready_ = false, failed_ = false, stopping_ = false;

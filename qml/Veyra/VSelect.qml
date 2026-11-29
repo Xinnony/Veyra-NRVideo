@@ -9,10 +9,17 @@ Rectangle {
     readonly property var selectedOption: options.find(o => o.label === value) || ({})
     readonly property color valueColor: selectedOption.danger === true ? Theme.err
                                        : selectedOption.gold === true ? Theme.warn : Theme.t1
-    property var options: []      // [{ id, label, danger?, gold? }]
+    property var options: []      // [{ id, label, danger?, gold?, tag?, tagKind?, tags? }]
     // .pop h6: the design titles a select's menu with the row label (core.js sel()).
     property string title: ""
+    // An icon button on each option, shown on hover ("play": hear it); the menu stays open.
+    property string optionAction: ""
+    property string optionActionTip: ""
     signal picked(string id)
+    signal optionActionTriggered(string id)
+    // Rows of filter chips inside the menu (see VMenu.filters); the owner changes options.
+    property var menuFilters: []
+    signal filterPicked(string filterId, string optionId)
 
     implicitWidth: 150
     implicitHeight: compactLabel ? 30 : Math.max(30, valueLabel.implicitHeight + 8)
@@ -55,7 +62,12 @@ Rectangle {
                 if (p instanceof VRow) return p.label
             return ""
         }
-        items: sel.options.map(o => ({ label: o.label, checked: o.label === sel.value, disabled: o.disabled === true, danger: o.danger === true, gold: o.gold === true, note: o.note || "" }))
+        items: sel.options.map(o => ({ label: o.label, checked: o.label === sel.value, disabled: o.disabled === true, danger: o.danger === true, gold: o.gold === true, note: o.note || "",
+                                       tag: o.tag || "", tagKind: o.tagKind || "", tags: o.tags || [], busy: o.busy === true,
+                                       action: sel.optionAction, actionTip: sel.optionActionTip }))
         onPicked: (i, o) => sel.picked(sel.options[i].id)
+        onActionTriggered: (i, o) => sel.optionActionTriggered(sel.options[i].id)
+        filters: sel.menuFilters
+        onFilterPicked: (f, o) => sel.filterPicked(f, o)
     }
 }

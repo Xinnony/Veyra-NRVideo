@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "TtsWorker.h"
 #include "AsrModels.h"
+#include "SpeakerGender.h"
 #include "SpeechVoice.h"
 // The 1.x header on purpose: its TTS structs differ from the 2.x one used by
 // AsrWorker, and this process loads the 1.x runtime (see AsrModels.cpp).
@@ -8,6 +9,7 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <windows.h>
@@ -19,7 +21,9 @@
 #include <vector>
 #include <iostream>
 #include <mutex>
+#include <stop_token>
 #include <string>
+#include <thread>
 
 namespace veyra::ui::tts {
 namespace {
@@ -62,6 +66,9 @@ void writeLine(const QJsonObject& object) {
 // extra voices, each loaded the first time a character uses it.
 class PiperModels {
 public:
+    // Held while a model is loaded or speaks: the voice thread and a
+    // "measure" request may use the same model.
+    std::mutex mutex;
     PiperModels(const Runtime& runtime, QString folder, int threads)
         : runtime_(runtime), folder_(std::move(folder)), threads_(threads) {}
     ~PiperModels() {
@@ -112,10 +119,12 @@ class PiperSynth final : public SpeechSynth {
 public:
     PiperSynth(const Runtime& runtime, PiperModels& models) : runtime_(runtime), models_(models) {}
     bool setLanguage(const std::wstring& language) override {
+        std::lock_guard lock(models_.mutex);
         // The installed voices are French; other languages fall back to Windows upstream.
         return language.substr(0, language.find(L'-')) == L"fr" && models_.get(-1);
     }
     bool setVoice(const std::wstring& key) override {
+        std::lock_guard lock(models_.mutex);
         const auto id = QString::fromStdWString(parseVoiceKey(key, tune_)).toStdString();
         const auto* voice = id.empty() ? nullptr : asr::piperVoice(id);
         asset_ = voice ? voice->asset : -1;
@@ -123,6 +132,7 @@ public:
         return id.empty() || (voice && models_.get(asset_));
     }
     std::optional<SpeechAudio> synthesize(const std::wstring& text, double rate) override {
+        std::lock_guard lock(models_.mutex);
         const auto* tts = models_.get(asset_);
         if (!tts) tts = models_.get(-1), speaker_ = 0;
         if (!tts) return std::nullopt;
@@ -156,6 +166,31 @@ private:
     int asset_ = -1, speaker_ = 0;
 };
 
+// Float mono at any rate -> 16 kHz 16-bit PCM WAV (linear resampling: enough for a check).
+void saveWav16k(const SpeechAudio& audio, const QString& path) {
+    const auto* format = reinterpret_cast<const WAVEFORMATEX*>(audio.format.data());
+    const auto* in = reinterpret_cast<const float*>(audio.pcm.data());
+    const size_t n = audio.pcm.size() / sizeof(float);
+    if (!n || !format->nSamplesPerSec) return;
+    const double step = double(format->nSamplesPerSec) / 16000.0;
+    std::vector<int16_t> out(size_t(double(n) / step));
+    for (size_t i = 0; i < out.size(); ++i) {
+        const double at = double(i) * step;
+        const size_t a = std::min(size_t(at), n - 1), b = std::min(a + 1, n - 1);
+        const double v = in[a] + (in[b] - in[a]) * (at - double(a));
+        out[i] = int16_t(std::lround(std::clamp(v, -1.0, 1.0) * 32767.0));
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return;
+    const uint32_t data = uint32_t(out.size() * 2);
+    auto put32 = [&](uint32_t v) { file.write(reinterpret_cast<const char*>(&v), 4); };
+    auto put16 = [&](uint16_t v) { file.write(reinterpret_cast<const char*>(&v), 2); };
+    file.write("RIFF", 4); put32(36 + data); file.write("WAVEfmt ", 8); put32(16);
+    put16(1); put16(1); put32(16000); put32(32000); put16(2); put16(16);
+    file.write("data", 4); put32(data);
+    file.write(reinterpret_cast<const char*>(out.data()), data);
+}
+
 int fail(const char* reason, unsigned long code = 0) {
     writeLine({{"error", QString::fromLatin1(reason)}, {"code", qint64(code)}});
     return 2;
@@ -188,12 +223,51 @@ int runWorker() {
                           [](bool speaking) { writeLine({{"speaking", speaking}}); });
         voice.setLanguage(L"fr");
         writeLine({{"ready", true}});
+        // {"preload":true}: the installed extra voices are loaded one by one in the
+        // background, so the first line of a voice does not wait for its model.
+        // Stopped (between two models) and joined before the voice and the models go.
+        std::jthread preload;
         while (std::getline(std::cin, line)) {
             const auto message = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
-            if (message.contains(QStringLiteral("speak")))
+            if (message.contains(QStringLiteral("preload"))) {
+                if (!preload.joinable())
+                    preload = std::jthread([&models, folder](std::stop_token stop) {
+                        const auto extra = asr::piperVoiceAssets();
+                        for (size_t i = 0; i < extra.size() && !stop.stop_requested(); ++i) {
+                            if (!ModelAssets::verify(folder, extra[i], false)) continue;
+                            writeLine({{"loading", int(i)}});
+                            bool ok = false;
+                            {
+                                std::lock_guard lock(models.mutex);
+                                ok = models.get(int(i)) != nullptr;
+                            }
+                            writeLine({{"loaded", int(i)}, {"ok", ok}});
+                        }
+                        writeLine({{"preloaded", true}});
+                    });
+            }
+            else if (message.contains(QStringLiteral("speak")))
                 voice.speak(message.value(QStringLiteral("speak")).toString().toStdWString(),
                             message.value(QStringLiteral("voice")).toString().left(200).toStdWString(),
                             message.value(QStringLiteral("interrupt")).toBool());
+            else if (message.contains(QStringLiteral("measure"))) {
+                // The median pitch of a voice saying a line (gender of a voice, tests).
+                const auto key = message.value(QStringLiteral("voice")).toString().left(200);
+                PiperSynth synth(runtime, models);
+                double hz = 0;
+                if (synth.setVoice(key.toStdWString()))
+                    if (const auto audio = synth.synthesize(message.value(QStringLiteral("measure")).toString().toStdWString(), 1.0)) {
+                        const auto* format = reinterpret_cast<const WAVEFORMATEX*>(audio->format.data());
+                        hz = gender::pitchHz(reinterpret_cast<const float*>(audio->pcm.data()), audio->pcm.size() / sizeof(float),
+                                             int(format->nSamplesPerSec));
+                    }
+                // "wav": also saved as 16 kHz 16-bit mono (speech recognition checks).
+                const auto wavPath = message.value(QStringLiteral("wav")).toString();
+                if (!wavPath.isEmpty() && QDir::isAbsolutePath(wavPath))
+                    if (const auto audio = synth.synthesize(message.value(QStringLiteral("measure")).toString().toStdWString(), 1.0))
+                        saveWav16k(*audio, wavPath);
+                writeLine({{"measured", key}, {"hz", hz}});
+            }
             else if (message.contains(QStringLiteral("cancel")))
                 voice.cancel();
             else if (message.contains(QStringLiteral("volume")))

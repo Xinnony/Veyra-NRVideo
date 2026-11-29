@@ -90,6 +90,23 @@ QString languageOfAccent(const QString& accent) {
     return {};
 }
 
+// The region an ElevenLabs accent label stands for, as a locale ("british" -> en-GB).
+QString localeOfAccent(const QString& accent) {
+    static const std::pair<const char*, const char*> table[] = {
+        {"american", "en-US"}, {"british", "en-GB"}, {"australian", "en-AU"}, {"irish", "en-IE"},
+        {"scottish", "en-GB"}, {"canadian", "en-CA"}, {"new zealand", "en-NZ"}, {"south african", "en-ZA"},
+        {"indian", "en-IN"}, {"parisian", "fr-FR"}, {"quebec", "fr-CA"}, {"belgian", "fr-BE"}, {"swiss", "fr-CH"},
+        {"french", "fr-FR"}, {"austrian", "de-AT"}, {"german", "de-DE"}, {"mexican", "es-MX"}, {"argentin", "es-AR"},
+        {"colombian", "es-CO"}, {"castilian", "es-ES"}, {"spanish", "es-ES"}, {"brazilian", "pt-BR"},
+        {"portuguese", "pt-PT"}, {"italian", "it-IT"}, {"japanese", "ja-JP"}, {"korean", "ko-KR"}};
+    const auto a = accent.toLower().trimmed();
+    if (a == u"us") return QStringLiteral("en-US");
+    if (a == u"uk") return QStringLiteral("en-GB");
+    for (const auto& [name, locale] : table)
+        if (a.contains(QLatin1String(name))) return QString::fromLatin1(locale);
+    return {};
+}
+
 bool isDash(QChar c) { return c == u'-' || c == QChar(0x2013) || c == QChar(0x2014); }
 }
 
@@ -681,20 +698,30 @@ void CharacterVoices::setPiperVoice(int row, const QString& id) {
     save();
 }
 
-void CharacterVoices::setPiperVoices(bool baseInstalled, bool extrasInstalled) {
+void CharacterVoices::setPiperVoices(bool baseInstalled, bool extrasInstalled, bool moreInstalled) {
     piperVoices_.clear();
     piperChoices_.clear();
+    // A voice that no longer exists (the MLS voices of an earlier version) is
+    // picked again: automatically, or the default one for a voice set by hand.
+    bool dropped = false;
+    for (auto& v : voices_)
+        if (!v.piperVoice.isEmpty() && !asr::piperVoice(v.piperVoice.toStdString())) {
+            v.piperVoice.clear();
+            dropped = true;
+        }
     piperVoices_ << QVariantMap{{"id", QString{}}, {"label", QString{}}};
     if (baseInstalled) {
         for (const auto& v : asr::piperVoices()) {
-            if (v.asset >= 0 && !extrasInstalled) continue;
+            if ((v.pack() == 0 && !extrasInstalled) || (v.pack() == 1 && !moreInstalled)) continue;
             const auto id = QString::fromLatin1(v.id);
             piperVoices_ << QVariantMap{{"id", id}, {"label", QString::fromLatin1(v.name)}, {"gender", v.gender},
-                                        {"languages", QStringList{QStringLiteral("fr")}}};
+                                        {"languages", QStringList{QStringLiteral("fr")}}, {"locale", QStringLiteral("fr-FR")},
+                                        {"model", v.asset}};
             piperChoices_.push_back({id, v.gender});
         }
     }
     assignAll();
+    if (dropped) save();
     emit changed();
 }
 
@@ -745,9 +772,20 @@ void CharacterVoices::setTune(int row, double pitch, double rate, double stabili
     save();
 }
 
+void CharacterVoices::previewVoiceAs(int row, const QString& voiceId) {
+    if (row < 0 || size_t(row) >= voices_.size()) return;
+    // A copy of the character with that voice for every engine: the engine in use reads it.
+    auto v = voices_[size_t(row)];
+    v.windowsVoice = v.elevenVoice = v.piperVoice = voiceId.left(512);
+    previewOf(v);
+}
+
 void CharacterVoices::previewVoice(int row) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
-    const auto& v = voices_[size_t(row)];
+    previewOf(voices_[size_t(row)]);
+}
+
+void CharacterVoices::previewOf(const Voice& v) {
     auto text = v.lastLine;
     if (text.isEmpty()) {
         // A sample in the language the voices read, not the interface language.
@@ -884,10 +922,12 @@ void CharacterVoices::setLanguage(const QString& language) {
     // automatic voices come from the target language only.
     for (const auto& v : SpeechVoice::windowsVoices({})) {
         const auto tag = QString::fromStdWString(v.language);
+        // The language and gender show as badges in the list.
         windowsVoices_ << QVariantMap{{"id", QString::fromStdWString(v.id)},
-                                      {"label", QString::fromStdWString(v.name) + QStringLiteral(" · ") + tag},
+                                      {"label", QString::fromStdWString(v.name)},
                                       {"gender", v.gender},
-                                      {"languages", QStringList{tag.section(u'-', 0, 0).toLower()}}};
+                                      {"languages", QStringList{tag.section(u'-', 0, 0).toLower()}},
+                                      {"locale", tag}};
     }
     for (const auto& v : installed) {
         windowsChoices_.push_back({QString::fromStdWString(v.id), v.gender});
@@ -950,7 +990,8 @@ void CharacterVoices::refreshElevenVoices() {
             const auto v = entry.toObject();
             const auto labels = v.value(QStringLiteral("labels")).toObject();
             QStringList traits;
-            for (const auto* key : {"gender", "age", "accent"}) {
+            // Gender and accent are badges in the list.
+            for (const auto* key : {"age"}) {
                 const auto t = labels.value(QLatin1String(key)).toString();
                 if (!t.isEmpty()) traits << t;
             }
@@ -966,10 +1007,20 @@ void CharacterVoices::refreshElevenVoices() {
             if (native.isEmpty() && !verified.isEmpty())
                 native = verified.first().toObject().value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
             const QStringList languages = native.isEmpty() ? QStringList{} : QStringList{native};
+            // Its region for the badge: the locale it was verified in, else its accent ("american" -> US).
+            QString locale;
+            for (const auto& l : verified) {
+                const auto o = l.toObject();
+                if (o.value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower() == native)
+                    locale = o.value(QStringLiteral("locale")).toString().left(16);
+                if (!locale.isEmpty()) break;
+            }
+            if (locale.isEmpty()) locale = localeOfAccent(labels.value(QStringLiteral("accent")).toString());
+            if (locale.isEmpty()) locale = native;
             ++perLanguage[native.isEmpty() ? QStringLiteral("?") : native];
             elevenVoices_ << QVariantMap{{"id", v.value(QStringLiteral("voice_id")).toString().left(64)}, {"label", label},
                                          {"gender", g == u"male" ? int(gender::Male) : g == u"female" ? int(gender::Female) : 0},
-                                         {"languages", languages}};
+                                         {"languages", languages}, {"locale", locale}};
         }
         if (elevenDefault_.isEmpty() && !elevenVoices_.isEmpty()) {
             elevenDefault_ = elevenVoices_.first().toMap().value(QStringLiteral("id")).toString();

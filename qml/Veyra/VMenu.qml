@@ -1,8 +1,13 @@
 // .pop / .opt — the design's popover menu (core.js app.menu, app.css .pop).
 //
-// Items: [{ label, note, icon, checked, disabled, danger, gold, tag, sep, head }] like the design's
-// list; `picked(index, item)` fires 130 ms after the click, once the check has moved,
+// Items: [{ label, note, icon, checked, disabled, danger, gold, tag, tags, sep, head, action, actionTip }] like
+// the design's list; `picked(index, item)` fires 130 ms after the click, once the check has moved,
 // and the menu closes (core.js: setTimeout(() => { closeMenu(); onPick(o) }, 130)).
+// action: an icon button shown while the pointer is on the option (for example
+// "play" to hear a voice); it fires actionTriggered(index, item) and the menu stays open.
+// busy: a spinner on the option (for example a voice still loading).
+// filters: [{ id, value, options: [{ id, label }] }], rows of chips above the
+// options; a click fires filterPicked(filterId, optionId) and the menu stays open.
 // Opening (M14): opacity .15s, scale .9 -> 1 and translate 0 8px -> 0 over .45s
 // --spring, from the anchor's centre on the edge nearest the anchor.
 // The check (M15): opacity .15s, scale .4 -> 1 over .4s --spring.
@@ -25,7 +30,8 @@ Popup {
     readonly property real measuredWidth: {
         let widest = titleMetrics.advanceWidth(title) + 44
         for (const o of items) {
-            const extra = 52 + (o.icon ? 28 : 0) + (o.tag ? labelMetrics.advanceWidth(o.tag) + 30 : 0)
+            let extra = 52 + (o.icon ? 28 : 0) + (o.tag ? labelMetrics.advanceWidth(o.tag) + 30 : 0) + (o.action ? 36 : 0)
+            for (const t of (o.tags || [])) extra += labelMetrics.advanceWidth(t.text || "") + 24
             widest = Math.max(widest, labelMetrics.advanceWidth(o.label || o.head || "") + extra)
         }
         return widest
@@ -34,6 +40,9 @@ Popup {
     FontMetrics { id: labelMetrics; font.family: Theme.fontUi; font.pixelSize: Theme.fsBody; font.weight: Font.Medium }
     FontMetrics { id: titleMetrics; font.family: Theme.fontUi; font.pixelSize: 11; font.weight: Font.Medium }
     signal picked(int index, var item)
+    signal actionTriggered(int index, var item)
+    property var filters: []
+    signal filterPicked(string filterId, string optionId)
 
     // The design's local copy of the checked flags, so the tick moves on click
     // before the owner's model catches up.
@@ -219,6 +228,57 @@ Popup {
                     font.weight: Font.Medium
                     font.letterSpacing: 0.44
                 }
+                // Filter chips, one row per filter.
+                Repeater {
+                    model: pop.filters
+                    delegate: Flow {
+                        id: filterRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6; Layout.rightMargin: 6; Layout.topMargin: 4
+                        Layout.bottomMargin: index === pop.filters.length - 1 ? 6 : 0
+                        required property int index
+                        spacing: 4
+                        Repeater {
+                            model: filterRow.modelData.options || []
+                            delegate: Rectangle {
+                                id: chip
+                                required property var modelData
+                                readonly property bool on: String(filterRow.modelData.value) === String(modelData.id)
+                                objectName: "vmenu-filter-" + filterRow.modelData.id + "-" + modelData.id
+                                implicitWidth: chipText.implicitWidth + 16
+                                implicitHeight: 24
+                                radius: 7
+                                color: on ? Theme.accentSoft : chipArea.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(1, 1, 1, 0.05)
+                                border.width: 1
+                                border.color: on ? Theme.accent : "transparent"
+                                Text {
+                                    id: chipText
+                                    anchors.centerIn: parent
+                                    text: chip.modelData.label
+                                    color: chip.on ? Theme.accent : Theme.t2
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                }
+                                MouseArea {
+                                    id: chipArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: pop.filterPicked(filterRow.modelData.id, chip.modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: pop.filters.length > 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6; Layout.rightMargin: 6; Layout.bottomMargin: 4
+                    implicitHeight: 1
+                    color: Theme.stroke
+                }
                 Repeater {
                     model: pop.items
                     delegate: Loader {
@@ -288,6 +348,41 @@ Popup {
                                         }
                                     }
                                     VTag { visible: !!row.modelData.tag; text: row.modelData.tag || ""; kind: row.modelData.tagKind || "" }
+                                    // More badges ([{text, kind}]), for example a voice's region and gender.
+                                    Repeater {
+                                        model: row.modelData.tags || []
+                                        delegate: VTag {
+                                            required property var modelData
+                                            text: modelData.text || ""
+                                            kind: modelData.kind || ""
+                                        }
+                                    }
+                                    VSpinner {
+                                        objectName: "vmenu-option-busy"
+                                        visible: row.modelData.busy === true
+                                        color: Theme.t2
+                                    }
+                                    // The option's own action, on hover (the menu stays open).
+                                    Rectangle {
+                                        objectName: "vmenu-option-action"
+                                        visible: !!row.modelData.action && !row.modelData.disabled
+                                        opacity: optHover.hovered ? 1 : 0
+                                        implicitWidth: 26; implicitHeight: 26
+                                        radius: 7
+                                        color: actionArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
+                                        VIcon { anchors.centerIn: parent; name: row.modelData.action || ""; size: 14; color: Theme.t1 }
+                                        MouseArea {
+                                            id: actionArea
+                                            anchors.fill: parent
+                                            enabled: parent.opacity > 0
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: pop.actionTriggered(row.index, row.modelData)
+                                        }
+                                        ToolTip.visible: actionArea.containsMouse && !!row.modelData.actionTip
+                                        ToolTip.delay: 400
+                                        ToolTip.text: row.modelData.actionTip || ""
+                                    }
                                     // .chk: margin-left auto, accent, .4 -> 1 on the spring.
                                     VIcon {
                                         name: "check"

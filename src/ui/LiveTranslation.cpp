@@ -240,12 +240,18 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
         speakWith(text, windowsVoice, elevenVoice, piperVoice, true);
     });
     connect(&piper_, &PiperVoice::changed, this, [this] {
-        characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled());
+        characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled(), piper_.moreInstalled());
         updateVoiceEngine();
         emit changed();
     });
-    characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled());
+    characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled(), piper_.moreInstalled());
     updateVoiceName();
+    // Back on as it was left, once the player around it is set up.
+    if (settings_.value(QStringLiteral("enabled"), false).toBool())
+        QTimer::singleShot(0, this, [this] { setEnabled(true); });
+    piperPreview_.setSingleShot(true);
+    piperPreview_.setInterval(60000);
+    connect(&piperPreview_, &QTimer::timeout, this, &LiveTranslation::updateVoiceEngine);
     duckTimer_.setInterval(20);
     connect(&duckTimer_, &QTimer::timeout, this, &LiveTranslation::stepDuck);
     configureAsr();
@@ -443,6 +449,8 @@ void LiveTranslation::setEnabled(bool value) {
         return;
     }
     enabled_ = value;
+    // Remembered: live translation comes back on with Veyra.
+    settings_.setValue(QStringLiteral("enabled"), value);
     raw_.clear();
     resetCaption();
     captionBuffer_.clear();
@@ -623,6 +631,12 @@ void LiveTranslation::setVoiceOnly(bool value) {
     emit changed();
 }
 
+void LiveTranslation::setVoicesWarm(bool value) {
+    if (voicesWarm_ == value) return;
+    voicesWarm_ = value;
+    updateVoiceEngine();
+}
+
 void LiveTranslation::setVoiceInterrupt(bool value) {
     if (voiceInterrupt_ == value) return;
     voiceInterrupt_ = value;
@@ -761,7 +775,7 @@ bool LiveTranslation::usePiper() const {
 }
 
 void LiveTranslation::updateVoiceEngine() {
-    piper_.setActive(voiceEnabled_ && enabled_ && usePiper());
+    piper_.setActive(((voiceEnabled_ && enabled_) || piperPreview_.isActive() || voicesWarm_) && usePiper());
     updateVoiceName();
 }
 
@@ -804,9 +818,17 @@ void LiveTranslation::speakWith(const QString& line, const QString& windowsVoice
                                 const QString& piperVoice, bool preview, bool interrupt) {
     const auto text = line.trimmed();
     if (text.isEmpty() || (!preview && (!voiceEnabled_ || !enabled_))) return;
+    // A preview replaces the one still playing (trying voices one after the other).
+    if (preview) interrupt = true;
     if (useElevenLabs()) eleven_->speak(text.toStdWString(), elevenVoice.toStdWString(), interrupt);
-    // Piper runs only while translation reads aloud; a preview otherwise uses Windows.
-    else if (usePiper() && voiceEnabled_ && enabled_) piper_.speak(text, piperVoice, interrupt);
+    else if (usePiper() && (preview || (voiceEnabled_ && enabled_))) {
+        // Piper runs while translation reads aloud; a preview starts it for a minute.
+        if (preview && !(voiceEnabled_ && enabled_)) {
+            piper_.setActive(true);
+            piperPreview_.start();
+        }
+        piper_.speak(text, piperVoice, interrupt);
+    }
     else voice_->speak(text.toStdWString(), windowsVoice.toStdWString(), interrupt);
 }
 

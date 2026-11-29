@@ -546,6 +546,27 @@ void voiceOnlyChecks(const QString& root) {
     check(lucy && mark && lucy->gender == 2 && mark->gender == 1,
           "Piper voices are given by gender once the extra voices are there");
     check(characters->piperVoices().size() == 6, "every Piper voice is offered (and the default)");
+    characters->setPiperVoices(true, true, true);
+    int men = 0, women = 0;
+    for (const auto& v : veyra::ui::asr::piperVoices()) (v.gender == 1 ? men : v.gender == 2 ? women : men) += v.gender ? 1 : 0;
+    check(characters->piperVoices().size() == 1 + 7 && men == 5 && women == 2,
+          "the Tjiho pack adds two men's voices");
+    const auto* lucy2 = veyra::ui::asr::piperVoice(piperOf("Lucia").toStdString());
+    check(lucy2 && lucy2->gender == 2, "a character keeps a voice of their gender with the bigger list");
+    {
+        // Trying a voice from the list reads with that voice and the character's tuning.
+        QString heardWindows, heardPiper;
+        const auto connection = QObject::connect(characters, &veyra::ui::CharacterVoices::previewRequested,
+            [&](const QString&, const QString& windowsVoice, const QString&, const QString& piperVoice) {
+                heardWindows = windowsVoice;
+                heardPiper = piperVoice;
+            });
+        characters->previewVoiceAs(row(QStringLiteral("Jason")), QStringLiteral("tjiho:1"));
+        QObject::disconnect(connection);
+        check(heardPiper == QStringLiteral("tjiho:1") && heardWindows == QStringLiteral("tjiho:1"),
+              "a voice in the list can be heard before it is chosen");
+        check(characters->piperVoiceNamed(QStringLiteral("Jason")) != heardPiper, "hearing a voice does not choose it");
+    }
     characters->setGender(marc, 2);
     check(genderAt(marc) == 2, "the gender can be set by hand");
     characters->setTune(row(QStringLiteral("Jason")), 0.8, 1.2, 0.3, 0.6);
@@ -559,6 +580,15 @@ void voiceOnlyChecks(const QString& root) {
     check(reloaded.voiceOnly() && reloaded.readNames() && saved->voiceCount() == 3 &&
           saved->windowsVoiceNamed(QStringLiteral("Jason")) == QStringLiteral("fixture-voice#pitch=0.80&rate=1.20"),
           "voice-only and subtitle characters are kept between runs");
+    check(!reloaded.enabled(), "live translation left off stays off");
+    reloaded.setEnabled(true);
+    {
+        LiveTranslation again(root);
+        QTest::qWait(50);
+        check(again.enabled(), "live translation left on comes back on with Veyra");
+        again.setEnabled(false);
+    }
+    reloaded.setEnabled(false);
 }
 
 void screenChecks(const QString& root) {

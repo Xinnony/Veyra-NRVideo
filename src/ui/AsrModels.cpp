@@ -165,6 +165,26 @@ constexpr ModelSource gillesSources[]{
 constexpr ModelSource tomSources[]{
     {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tom-medium-int8.tar.bz2"},
 };
+// Second pack: Tjiho 1 and 2 (Tjiho's 3rd model is the same file as "tom").
+// The MLS model (125 voices) was tried and left out: Whisper heard babble, not French.
+constexpr ModelFile tjiho1Files[]{
+    {"fr_FR-tjiho-model1.onnx", "c4c49fbeede5eb479c6dca8d1c529a7317decdd65b977e975c4c6845b03473af", 18584299},
+    {"tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", 940},
+    {"MODEL_CARD", "8eea2142e6f3bed0d7fd29e5a7e19eeccf1497218d3c5435b825dfb7f2dde9d3", 77},
+    {"LICENSE.txt", "d24cf71f2b1428e54dae699e7a65540d3d69517e33ba2fd0213f501bd5474341", 33943},
+};
+constexpr ModelFile tjiho2Files[]{
+    {"fr_FR-tjiho-model2.onnx", "78ecbbe24246903c088088a5b4b86b133c2b698137da2105a27cc5af4109b6a6", 18584295},
+    {"tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", 940},
+    {"MODEL_CARD", "8eea2142e6f3bed0d7fd29e5a7e19eeccf1497218d3c5435b825dfb7f2dde9d3", 77},
+    {"LICENSE.txt", "d24cf71f2b1428e54dae699e7a65540d3d69517e33ba2fd0213f501bd5474341", 33943},
+};
+constexpr ModelSource tjiho1Sources[]{
+    {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tjiho-model1-int8.tar.bz2"},
+};
+constexpr ModelSource tjiho2Sources[]{
+    {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tjiho-model2-int8.tar.bz2"},
+};
 constexpr ModelAsset piperExtra[]{
     {"voices/piper-fr_FR-upmc-medium-int8",
      "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-upmc-medium-int8.tar.bz2",
@@ -178,6 +198,14 @@ constexpr ModelAsset piperExtra[]{
      "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tom-medium-int8.tar.bz2",
      21019617, "b158f884eb4231b8dddd372c3dc506949630c992a8e48ca692a90323e8bb4e09",
      tomFiles, "vits-piper-fr_FR-tom-medium-int8/", 1, false, tomSources, true},
+    {"voices/piper-fr_FR-tjiho-model1-int8",
+     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tjiho-model1-int8.tar.bz2",
+     21032428, "37b67c70f16495737eb053dad44ce3fb57e6cc1137de33c9ac72b5c4c7f82cb7",
+     tjiho1Files, "vits-piper-fr_FR-tjiho-model1-int8/", 1, false, tjiho1Sources, true},
+    {"voices/piper-fr_FR-tjiho-model2-int8",
+     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tjiho-model2-int8.tar.bz2",
+     21030373, "28b22750bffbcdcb69065bf1151dea552e449a1e729f7fd07ec02a0cc273f942",
+     tjiho2Files, "vits-piper-fr_FR-tjiho-model2-int8/", 1, false, tjiho2Sources, true},
 };
 constexpr PiperVoiceInfo piperVoiceList[]{
     {"siwis", "Siwis", 2, -1, 0, "CC BY 4.0"},
@@ -185,10 +213,16 @@ constexpr PiperVoiceInfo piperVoiceList[]{
     {"upmc:1", "Pierre", 1, 0, 1, "CC BY-SA 4.0"},
     {"gilles", "Gilles", 1, 1, 0, "CC0"},
     {"tom", "Tom", 1, 2, 0, "AGPL-3.0"},
+    {"tjiho:1", "Tjiho 1", 1, 3, 0, "AGPL-3.0"},
+    {"tjiho:2", "Tjiho 2", 1, 4, 0, "AGPL-3.0"},
 };
 }
 
 std::span<const ModelAsset> piperVoiceAssets() { return piperExtra; }
+std::span<const ModelAsset> piperVoicePack(size_t pack) {
+    const std::span<const ModelAsset> all(piperExtra);
+    return pack == 0 ? all.subspan(0, 3) : all.subspan(3);
+}
 std::span<const PiperVoiceInfo> piperVoices() { return piperVoiceList; }
 const PiperVoiceInfo* piperVoice(std::string_view id) {
     for (const auto& v : piperVoiceList)

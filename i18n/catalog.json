@@ -50038,6 +50038,58 @@
    "de": "Piper hat standardmäßig nur eine französische Stimme: weitere Piper-Stimmen im Reiter Stimme laden oder Windows / ElevenLabs nutzen.",
    "pt-BR": "O Piper tem só uma voz francesa por padrão: baixe mais vozes Piper na aba Voz, ou use Windows / ElevenLabs.",
    "ru": "У Piper по умолчанию один французский голос: скачайте дополнительные голоса Piper на вкладке «Голос» или используйте Windows / ElevenLabs."
+  },
+  {
+   "zh": "用这个语音试听",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "用這個語音試聽",
+   "en": "Listen to this voice",
+   "ja": "この声を試聴",
+   "ko": "이 목소리 듣기",
+   "es": "Escuchar esta voz",
+   "fr": "Écouter cette voix",
+   "de": "Diese Stimme anhören",
+   "pt-BR": "Ouvir esta voz",
+   "ru": "Прослушать этот голос"
+  },
+  {
+   "zh": "Tjiho 语音已就绪",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "Tjiho 語音已就緒",
+   "en": "Tjiho voices ready",
+   "ja": "Tjiho の音声は準備完了",
+   "ko": "Tjiho 목소리 준비됨",
+   "es": "Voces Tjiho listas",
+   "fr": "Voix Tjiho prêtes",
+   "de": "Tjiho-Stimmen bereit",
+   "pt-BR": "Vozes Tjiho prontas",
+   "ru": "Голоса Tjiho готовы"
+  },
+  {
+   "zh": "Tjiho 语音",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "Tjiho 語音",
+   "en": "Tjiho voices",
+   "ja": "Tjiho の音声",
+   "ko": "Tjiho 목소리",
+   "es": "Voces Tjiho",
+   "fr": "Voix Tjiho",
+   "de": "Tjiho-Stimmen",
+   "pt-BR": "Vozes Tjiho",
+   "ru": "Голоса Tjiho"
+  },
+  {
+   "zh": "Tjiho 1、2：同一男声的两种训练（AGPL-3.0）· 法语 · 本机运行",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "Tjiho 1、2：同一男聲的兩種訓練（AGPL-3.0）· 法語 · 本機執行",
+   "en": "Tjiho 1, 2: one male voice trained two ways (AGPL-3.0) · French · runs on this PC",
+   "ja": "Tjiho 1、2：同じ男性の声を 2 通りに学習（AGPL-3.0）· フランス語 · この PC で実行",
+   "ko": "Tjiho 1, 2: 같은 남성 목소리를 두 가지로 학습(AGPL-3.0) · 프랑스어 · 이 PC에서 실행",
+   "es": "Tjiho 1, 2: una misma voz masculina entrenada de dos formas (AGPL-3.0) · francés · se ejecuta en este PC",
+   "fr": "Tjiho 1, 2 : une même voix d'homme entraînée de deux façons (AGPL-3.0) · français · fonctionne sur ce PC",
+   "de": "Tjiho 1, 2: eine Männerstimme, zweifach trainiert (AGPL-3.0) · Französisch · läuft auf diesem PC",
+   "pt-BR": "Tjiho 1, 2: uma mesma voz masculina treinada de dois jeitos (AGPL-3.0) · francês · roda neste PC",
+   "ru": "Tjiho 1, 2: один мужской голос, обученный двумя способами (AGPL-3.0) · французский · работает на этом ПК"
   }
  ]
 }

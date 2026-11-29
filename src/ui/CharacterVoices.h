@@ -111,13 +111,15 @@ public:
     Q_INVOKABLE void setPiperVoice(int row, const QString& id);
     QVariantList piperVoices() const { return piperVoices_; }
     // Which Piper voices can be used: the base one, and the extra ones once downloaded.
-    void setPiperVoices(bool baseInstalled, bool extrasInstalled);
+    void setPiperVoices(bool baseInstalled, bool extrasInstalled, bool moreInstalled = false);
     // 0 = guess it, 1 = man, 2 = woman.
     Q_INVOKABLE void setGender(int row, int gender);
     // Tunes a character's voice (see VoiceTune; stability/style below 0 = the voice's own).
     Q_INVOKABLE void setTune(int row, double pitch, double rate, double stability, double style);
     // Reads the character's last line (or a sample sentence) with its tuned speech voice.
     Q_INVOKABLE void previewVoice(int row);
+    // The same with another voice id of the engine in use (trying voices in the list).
+    Q_INVOKABLE void previewVoiceAs(int row, const QString& voiceId);
     bool autoVoices() const { return autoVoices_; }
     void setAutoVoices(bool value);
 
@@ -203,6 +205,7 @@ private:
     void eraseRow(int row);
     void setPlaying(int id);
     int genderOf(const Voice& voice) const;
+    void previewOf(const Voice& voice);
     // Picks voices for an automatic character when it has none or its gender changed.
     bool assignVoices(Voice& voice);
     void assignAll();
