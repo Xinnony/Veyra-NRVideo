@@ -27,6 +27,7 @@
 #include <cstring>
 #include <format>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <numeric>
 
@@ -69,6 +70,24 @@ QString nameKey(const QString& name) {
     for (const QChar c : name)
         if (c.isLetterOrNumber()) key += c.toLower();
     return key;
+}
+
+// The language an ElevenLabs accent label belongs to ("american" -> en, "parisian" -> fr).
+QString languageOfAccent(const QString& accent) {
+    static const std::pair<const char*, const char*> table[] = {
+        {"american", "en"}, {"british", "en"}, {"english", "en"}, {"australian", "en"}, {"irish", "en"},
+        {"scottish", "en"}, {"canadian", "en"}, {"new zealand", "en"}, {"south african", "en"},
+        {"french", "fr"}, {"parisian", "fr"}, {"quebec", "fr"}, {"belgian", "fr"}, {"swiss french", "fr"},
+        {"german", "de"}, {"austrian", "de"}, {"spanish", "es"}, {"castilian", "es"}, {"mexican", "es"},
+        {"latin american", "es"}, {"argentin", "es"}, {"colombian", "es"}, {"italian", "it"}, {"portuguese", "pt"},
+        {"brazilian", "pt"}, {"japanese", "ja"}, {"chinese", "zh"}, {"mandarin", "zh"}, {"cantonese", "zh"},
+        {"korean", "ko"}, {"russian", "ru"}, {"arabic", "ar"}, {"dutch", "nl"}, {"polish", "pl"}, {"swedish", "sv"},
+        {"turkish", "tr"}, {"hindi", "hi"}, {"thai", "th"}, {"vietnamese", "vi"}};
+    const auto a = accent.toLower().trimmed();
+    if (a == u"us" || a == u"uk") return QStringLiteral("en");
+    for (const auto& [name, code] : table)
+        if (a.contains(QLatin1String(name))) return QString::fromLatin1(code);
+    return {};
 }
 
 bool isDash(QChar c) { return c == u'-' || c == QChar(0x2013) || c == QChar(0x2014); }
@@ -861,6 +880,7 @@ void CharacterVoices::refreshElevenVoices() {
         }
         elevenVoices_.clear();
         const auto voices = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("voices")).toArray();
+        std::map<QString, int> perLanguage;
         for (const auto& entry : voices) {
             const auto v = entry.toObject();
             const auto labels = v.value(QStringLiteral("labels")).toObject();
@@ -872,14 +892,16 @@ void CharacterVoices::refreshElevenVoices() {
             auto label = v.value(QStringLiteral("name")).toString().left(60);
             if (!traits.isEmpty()) label += QStringLiteral(" · ") + traits.join(QStringLiteral(", "));
             const auto g = labels.value(QStringLiteral("gender")).toString().toLower();
-            // The languages the voice was checked in, and its own language label.
-            QStringList languages;
-            for (const auto& l : v.value(QStringLiteral("verified_languages")).toArray()) {
-                const auto code = l.toObject().value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
-                if (!code.isEmpty() && !languages.contains(code)) languages << code;
-            }
-            const auto own = labels.value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
-            if (!own.isEmpty() && !languages.contains(own)) languages << own;
+            // The voice's own language. Multilingual voices are "verified" in many
+            // languages, French included, so that list says nothing about how a voice
+            // sounds: the language label, else the accent, else a single verified language.
+            QString native = labels.value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
+            if (native.isEmpty()) native = languageOfAccent(labels.value(QStringLiteral("accent")).toString());
+            const auto verified = v.value(QStringLiteral("verified_languages")).toArray();
+            if (native.isEmpty() && !verified.isEmpty())
+                native = verified.first().toObject().value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
+            const QStringList languages = native.isEmpty() ? QStringList{} : QStringList{native};
+            ++perLanguage[native.isEmpty() ? QStringLiteral("?") : native];
             elevenVoices_ << QVariantMap{{"id", v.value(QStringLiteral("voice_id")).toString().left(64)}, {"label", label},
                                          {"gender", g == u"male" ? int(gender::Male) : g == u"female" ? int(gender::Female) : 0},
                                          {"languages", languages}};
@@ -889,6 +911,9 @@ void CharacterVoices::refreshElevenVoices() {
             save();
             emit elevenChanged();
         }
+        std::string languageCounts;
+        for (const auto& [code, count] : perLanguage) languageCounts += std::format(" {}={}", code.toStdString(), count);
+        log::info("live-voice", std::format("elevenlabs voices={} languages:{}", elevenVoices_.size(), languageCounts));
         elevenStatus_ = tr("%1 个 ElevenLabs 语音").arg(elevenVoices_.size());
         assignAll();
         emit changed();
