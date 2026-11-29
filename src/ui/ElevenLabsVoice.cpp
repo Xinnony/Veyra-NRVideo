@@ -65,7 +65,8 @@ public:
         language_ = utf8(language.substr(0, language.find(L'-')));
         return connection_ && !key_.empty() && validVoiceId(default_);
     }
-    bool setVoice(const std::wstring& voice) override {
+    bool setVoice(const std::wstring& key) override {
+        const auto voice = parseVoiceKey(key, tune_);
         voice_ = validVoiceId(voice) ? voice : default_;
         return voice.empty() || voice_ == voice;
     }
@@ -75,9 +76,12 @@ public:
         HINTERNET request = WinHttpOpenRequest(connection_, L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                                WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
         if (!request) return std::nullopt;
-        // speed is limited to 0.7..1.2 by the service.
-        const auto body = std::format(R"({{"text":{},"model_id":"{}","language_code":{},"voice_settings":{{"speed":{:.2f}}}}})",
-            jsonString(utf8(text)), model, jsonString(language_), std::clamp(rate, 0.7, 1.2));
+        // speed is limited to 0.7..1.2 by the service; stability and style only when tuned.
+        std::string settings = std::format(R"("speed":{:.2f})", std::clamp(rate * tune_.rate, 0.7, 1.2));
+        if (tune_.stability >= 0) settings += std::format(R"(,"stability":{:.2f})", tune_.stability);
+        if (tune_.style >= 0) settings += std::format(R"(,"style":{:.2f})", tune_.style);
+        const auto body = std::format(R"({{"text":{},"model_id":"{}","language_code":{},"voice_settings":{{{}}}}})",
+            jsonString(utf8(text)), model, jsonString(language_), settings);
         const auto headers = std::wstring(L"Content-Type: application/json\r\nAccept: audio/pcm\r\nxi-api-key: ") +
             std::wstring(key_.begin(), key_.end());
         std::optional<SpeechAudio> out;
@@ -120,6 +124,7 @@ public:
 private:
     std::string key_, language_ = "fr";
     std::wstring default_, voice_;
+    VoiceTune tune_;
     HINTERNET session_ = nullptr, connection_ = nullptr;
 };
 } // namespace

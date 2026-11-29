@@ -50,6 +50,8 @@ Item {
     signal startXbox()
     signal startScreen()
     signal startScreenCrop()
+    // Live translation: draw the on-screen text area over the picture.
+    signal startTextRegion()
 
     CaptureGuideDialog { id: captureGuide }
 

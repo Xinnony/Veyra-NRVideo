@@ -366,6 +366,11 @@ Window {
             root.goPage("min")
             screenCrop.begin(veyra.screenOptions)
         }
+        onStartTextRegion: {
+            dialogs.close()
+            if (root.page === "home" || root.page === "set") root.goPage("min")
+            Qt.callLater(textRegion.begin)
+        }
     }
 
     OnboardingGuide {
@@ -655,6 +660,13 @@ Window {
         }
     }
     // Shared mask input follows the exact native host across list/node/cinema/fullscreen.
+    // Live translation's on-screen text area, over the picture in its own window.
+    TextRegionWindow {
+        id: textRegion
+        owner: root
+        hostRect: Qt.rect(videoHost.x, videoHost.y, videoHost.width, videoHost.height)
+        onFinished: dialogs.open("translation")
+    }
     ScreenCropEditor {
         id: screenCrop
         z: 94
@@ -965,7 +977,7 @@ Window {
         // an open dialog, which lives in the main window below it.
         cinema: root.cinema && !root.fullscreen
         pillTop: (root.maximized ? root.height : root.pictureHeight) - 46
-        shown: !root.ps5InputLocked && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
+        shown: !root.ps5InputLocked && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !textRegion.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
                                                    : root.cinema && root.shownPage === "min"
                                                      && root.leavingPage === "" && dialogs.dialog === ""
                                                      && root.visibility !== Window.Minimized)

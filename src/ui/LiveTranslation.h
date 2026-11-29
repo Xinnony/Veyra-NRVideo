@@ -24,6 +24,8 @@ class LiveTranslation final : public QObject {
     Q_PROPERTY(bool supported READ sourceSupported NOTIFY changed)
     Q_PROPERTY(bool screenTextSupported READ screenTextSupported CONSTANT)
     Q_PROPERTY(int screenRegion READ screenRegion WRITE setScreenRegion NOTIFY changed)
+    // The area read now, whichever region is chosen (fractions of the picture).
+    Q_PROPERTY(QRectF screenRect READ screenTextRect NOTIFY changed)
     Q_PROPERTY(QRectF customRegion READ customRegion WRITE setCustomRegion NOTIFY changed)
     Q_PROPERTY(QString screenReading READ screenReading NOTIFY previewChanged)
     Q_PROPERTY(int screenWords READ screenWords NOTIFY previewChanged)
@@ -51,6 +53,12 @@ class LiveTranslation final : public QObject {
     Q_PROPERTY(bool showOriginal READ showOriginal WRITE setShowOriginal NOTIFY changed)
     // Translates the sentence still being spoken (local model only) as a preview.
     Q_PROPERTY(bool translateDraft READ translateDraft WRITE setTranslateDraft NOTIFY changed)
+    // On-screen text already in the target language (the game's own translated
+    // subtitles): no translation, no overlay, each line is only read aloud, with
+    // the character voice of the "Name:" in front of it.
+    Q_PROPERTY(bool voiceOnly READ voiceOnly WRITE setVoiceOnly NOTIFY changed)
+    // Voice-only: "Jason: Move!" is read "Jason, Move!" instead of "Move!".
+    Q_PROPERTY(bool readNames READ readNames WRITE setReadNames NOTIFY changed)
     // Reads each translated line aloud with a Windows voice of the target language.
     Q_PROPERTY(bool voiceEnabled READ voiceEnabled WRITE setVoiceEnabled NOTIFY changed)
     Q_PROPERTY(int voiceVolume READ voiceVolume WRITE setVoiceVolume NOTIFY changed)
@@ -116,6 +124,9 @@ public:
     QString targetLanguage() const { return targetLanguage_; }
     bool showOriginal() const { return showOriginal_; }
     bool translateDraft() const { return translateDraft_; }
+    bool voiceOnly() const { return voiceOnly_; }
+    bool readNames() const { return readNames_; }
+    bool voiceOnlyActive() const { return voiceOnly_ && recognitionSource_ == ScreenText; }
     bool voiceEnabled() const { return voiceEnabled_; }
     int voiceVolume() const { return voiceVolume_; }
     int voiceDuck() const { return voiceDuck_; }
@@ -159,6 +170,8 @@ public:
     void setTargetLanguage(QString value);
     void setShowOriginal(bool value);
     void setTranslateDraft(bool value);
+    void setVoiceOnly(bool value);
+    void setReadNames(bool value);
     void setVoiceEnabled(bool value);
     void setVoiceVolume(int value);
     void setVoiceDuck(int value);
@@ -236,6 +249,10 @@ private:
     void cancelDraft(bool clearShown);
     // endUs: playout time the spoken line ended (picks the character voice), -1 if unknown.
     void speakLine(const QString& line, qint64 endUs = -1);
+    // One line with these voice keys (empty = default voice).
+    void speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice, bool preview = false);
+    // Voice-only mode: reads a new on-screen line, split by speaker.
+    void readScreenLine(const QString& text);
     bool useElevenLabs() const;
     void rebuildElevenLabs();
     void setVoiceSpeaking(bool speaking);
@@ -295,6 +312,8 @@ private:
     QString draftSource_, draftWanted_, draftTranslated_, draftShownFor_;
     qint64 nextDraftAt_ = 0;
     bool translateDraft_ = true;
+    bool voiceOnly_ = false, readNames_ = false;
+    QString screenSpoken_; // voice-only: the last line read, letters only
     qint64 speechSwapAt_ = 0, speechBurstSwapAt_ = 0, speechHideAt_ = 0, draftHideAt_ = 0;
     QStringList context_;
     QCache<QString, QString> cache_{200};

@@ -206,6 +206,8 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
         0, asr::modelCount - 1);
     recognitionThreads_ = std::clamp(settings_.value(QStringLiteral("recognitionThreads"), 0).toInt(), 0, 8);
     voiceEnabled_ = settings_.value(QStringLiteral("voice"), false).toBool();
+    voiceOnly_ = settings_.value(QStringLiteral("voiceOnly"), false).toBool();
+    readNames_ = settings_.value(QStringLiteral("readNames"), false).toBool();
     voiceVolume_ = std::clamp(settings_.value(QStringLiteral("voiceVolume"), 100).toInt(), 0, 100);
     voiceDuck_ = std::clamp(settings_.value(QStringLiteral("voiceDuck"), 35).toInt(), 0, 100);
     voiceEngine_ = std::clamp(settings_.value(QStringLiteral("voiceEngine"), int(WindowsVoice)).toInt(),
@@ -231,6 +233,10 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     connect(&asr_, &LiveAsr::speakerEmbedding, this,
             [this](qint64 beginUs, qint64 endUs, const std::vector<float>& embedding, const std::vector<float>& clip) {
         characters_.addLine(beginUs, endUs, embedding, clip);
+    });
+    connect(&characters_, &CharacterVoices::previewRequested, this,
+            [this](const QString& text, const QString& windowsVoice, const QString& elevenVoice) {
+        speakWith(text, windowsVoice, elevenVoice, true);
     });
     connect(&piper_, &PiperVoice::changed, this, [this] {
         updateVoiceEngine();
@@ -367,7 +373,9 @@ bool LiveTranslation::screenTextCentered() const {
 }
 
 // OCR needs a language; "auto" reads English, the usual language of game text.
+// Voice-only reads subtitles that are already in the target language.
 QString LiveTranslation::screenTextLanguage() const {
+    if (voiceOnlyActive()) return targetLanguage_;
     return sourceLanguage_.isEmpty() ? QStringLiteral("en") : sourceLanguage_;
 }
 
@@ -388,6 +396,8 @@ QString LiveTranslation::status() const {
 }
 
 LiveTranslation::DisplayCaption LiveTranslation::displayCaption() const {
+    // The game shows its own subtitles; Veyra only reads them.
+    if (voiceOnlyActive()) return {};
     if (recognitionSource_ == ScreenText)
         return screenPresenter_.shown() ? *screenPresenter_.shown() : DisplayCaption{};
     const auto now = clock_.elapsed();
@@ -425,7 +435,7 @@ void LiveTranslation::setEnabled(bool value) {
                                                    : tr("Windows 实时字幕需要 Windows 11 22H2 或更新版本"));
         return;
     }
-    if (value && provider_ == OpenAi && (completionEndpoint(apiBase_).isEmpty() || apiModel_.isEmpty())) {
+    if (value && provider_ == OpenAi && !voiceOnlyActive() && (completionEndpoint(apiBase_).isEmpty() || apiModel_.isEmpty())) {
         setStatus(tr("请填写 HTTPS 接口地址和模型名，本机服务可使用 HTTP"));
         return;
     }
@@ -597,6 +607,26 @@ void LiveTranslation::setShowOriginal(bool value) {
     emit captionChanged();
 }
 
+void LiveTranslation::setVoiceOnly(bool value) {
+    if (voiceOnly_ == value) return;
+    // The OCR language and whether a translator runs both change: restart cleanly.
+    const bool enabled = enabled_;
+    setEnabled(false);
+    voiceOnly_ = value;
+    settings_.setValue(QStringLiteral("voiceOnly"), value);
+    // Reading aloud is the whole point of this mode.
+    if (value) setVoiceEnabled(true);
+    setEnabled(enabled);
+    emit changed();
+}
+
+void LiveTranslation::setReadNames(bool value) {
+    if (readNames_ == value) return;
+    readNames_ = value;
+    settings_.setValue(QStringLiteral("readNames"), value);
+    emit changed();
+}
+
 void LiveTranslation::setTranslateDraft(bool value) {
     if (translateDraft_ == value) return;
     translateDraft_ = value;
@@ -760,6 +790,48 @@ void LiveTranslation::speakLine(const QString& line, qint64 endUs) {
     else voice_->speak(text.toStdWString(), characters_.windowsVoiceFor(endUs).toStdWString());
 }
 
+void LiveTranslation::speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice, bool preview) {
+    const auto text = line.trimmed();
+    if (text.isEmpty() || (!preview && (!voiceEnabled_ || !enabled_))) return;
+    if (useElevenLabs()) eleven_->speak(text.toStdWString(), elevenVoice.toStdWString());
+    // Piper runs only while translation reads aloud; a preview otherwise uses Windows.
+    else if (usePiper() && voiceEnabled_ && enabled_) piper_.speak(text);
+    else voice_->speak(text.toStdWString(), windowsVoice.toStdWString());
+}
+
+void LiveTranslation::readScreenLine(const QString& text) {
+    // OCR repeats a line with small changes, and some games type a line out
+    // word by word: read only what was not read yet. The line is split by
+    // speaker first, so the rest of a growing line keeps its speaker's voice.
+    const auto simple = text.simplified();
+    QString letters;
+    for (const QChar c : simple)
+        if (c.isLetterOrNumber()) letters += c.toLower();
+    if (letters.isEmpty() || letters == screenSpoken_) return;
+    qsizetype cut = 0;
+    if (!screenSpoken_.isEmpty() && letters.startsWith(screenSpoken_)) {
+        // The already-read start ends after the last letter it covered.
+        qsizetype seen = 0;
+        for (qsizetype i = 0; i < simple.size() && seen < screenSpoken_.size(); ++i)
+            if (simple[i].isLetterOrNumber()) { ++seen; cut = i + 1; }
+    }
+    screenSpoken_ = letters;
+    bool spoke = false;
+    for (const auto& part : characters_.splitKnownSpeakers(simple)) {
+        if (part.to <= cut) continue;
+        const bool fresh = part.textFrom >= cut;
+        auto said = fresh ? part.text : simple.mid(cut, part.to - cut).trimmed();
+        while (!said.isEmpty() && !said.front().isLetterOrNumber()) said.remove(0, 1);
+        if (said.isEmpty()) continue;
+        if (!part.speaker.isEmpty()) characters_.heardName(part.speaker, part.text, fresh ? QString{} : said);
+        // The name is read once, where the character's line starts.
+        if (readNames_ && fresh && !part.speaker.isEmpty()) said = part.speaker + QStringLiteral(", ") + said;
+        speakWith(said, characters_.windowsVoiceNamed(part.speaker), characters_.elevenVoiceNamed(part.speaker));
+        spoke = true;
+    }
+    if (spoke) setStatus(tr("正在朗读游戏字幕"));
+}
+
 void LiveTranslation::setVoiceSpeaking(bool speaking) {
     voiceSpeaking_ = speaking;
     stepDuck();
@@ -868,6 +940,11 @@ QString LiveTranslation::cacheKey(const QString& language, const QString& text) 
 
 void LiveTranslation::acceptScreenLine(const QString& text) {
     if (text == screenCurrent_) return;
+    if (voiceOnlyActive()) {
+        screenCurrent_ = text;
+        readScreenLine(text);
+        return;
+    }
     const qint64 now = clock_.elapsed();
     if (!screenCurrent_.isEmpty())
         screenPresenter_.ended(screenSequence_, text.isEmpty() ? std::max(screenStart_, now - screenClearMs) : now);
@@ -1131,6 +1208,7 @@ void LiveTranslation::resetCaption() {
     queue_.clear();
     context_.clear();
     screenCurrent_.clear();
+    screenSpoken_.clear();
     screenSequence_ = screenRequested_ = 0;
     screenRetries_ = 0;
     screenRetryAt_ = 0;
@@ -1184,6 +1262,11 @@ void LiveTranslation::tick() {
         if (!captionsOpen_ || now - lastCaptionReadAt_ > 4000) {
             resetCaption();
             setStatus(tr("正在启动画面文字识别…"));
+            return;
+        }
+        // Nothing to translate: no local model, no service request.
+        if (voiceOnlyActive()) {
+            if (serverPort_) stopLocal();
             return;
         }
         stepScreenPresenter();

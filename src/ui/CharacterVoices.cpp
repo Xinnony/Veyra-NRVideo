@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "CharacterVoices.h"
 #include "ElevenLabsVoice.h"
+#include "SpeakerGender.h"
 #include "SpeechVoice.h"
 #include "veyra/Log.h"
 
@@ -18,8 +19,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -59,6 +62,16 @@ void blend(std::vector<float>& into, int intoWeight, const std::vector<float>& f
 }
 
 QString cleanName(QString name) { return name.simplified().left(40); }
+
+// "JASON", "Jason" and an OCR'd "Jason." are one character.
+QString nameKey(const QString& name) {
+    QString key;
+    for (const QChar c : name)
+        if (c.isLetterOrNumber()) key += c.toLower();
+    return key;
+}
+
+bool isDash(QChar c) { return c == u'-' || c == QChar(0x2013) || c == QChar(0x2014); }
 }
 
 // The player's synth: "synthesizes" the clip the user asked to hear.
@@ -101,6 +114,13 @@ QVariant VoiceListModel::data(const QModelIndex& index, int role) const {
     case Seconds: return double(v.clip.size()) / double(asr::sampleRate);
     case Current: return v.id == owner_.currentId_;
     case Playing: return v.id == owner_.playingId_;
+    case LastLine: return v.lastLine;
+    case Gender: return owner_.genderOf(v);
+    case GenderSet: return v.genderSet;
+    case Pitch: return v.pitch;
+    case Rate: return v.rate;
+    case Stability: return v.stability;
+    case Style: return v.style;
     default: return {};
     }
 }
@@ -108,7 +128,9 @@ QVariant VoiceListModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> VoiceListModel::roleNames() const {
     return {{Label, "label"}, {Name, "name"}, {Named, "named"}, {Samples, "samples"},
             {WindowsVoice, "windowsVoice"}, {ElevenVoice, "elevenVoice"}, {HasClip, "hasClip"},
-            {Seconds, "seconds"}, {Current, "current"}, {Playing, "playing"}};
+            {Seconds, "seconds"}, {Current, "current"}, {Playing, "playing"}, {LastLine, "lastLine"},
+            {Gender, "gender"}, {GenderSet, "genderSet"}, {Pitch, "pitch"}, {Rate, "rate"},
+            {Stability, "stability"}, {Style, "style"}};
 }
 
 // --- voices -----------------------------------------------------------------
@@ -163,6 +185,7 @@ void CharacterVoices::load() {
     enabled_ = root.value(QStringLiteral("enabled")).toBool();
     threshold_ = std::clamp(root.value(QStringLiteral("threshold")).toInt(50), 20, 90);
     elevenDefault_ = root.value(QStringLiteral("elevenDefault")).toString().left(64);
+    autoVoices_ = root.value(QStringLiteral("autoVoices")).toBool(true);
     for (const auto& entry : root.value(QStringLiteral("characters")).toArray()) {
         const auto object = entry.toObject();
         Voice v;
@@ -173,7 +196,22 @@ void CharacterVoices::load() {
         v.elevenVoice = object.value(QStringLiteral("elevenVoice")).toString().left(64);
         for (const auto& value : object.value(QStringLiteral("embedding")).toArray()) v.embedding.push_back(float(value.toDouble()));
         normalize(v.embedding);
-        if (!v.name.isEmpty() && !v.embedding.empty() && voices_.size() < size_t(maxVoices))
+        // A key with tuning ("id#pitch=0.85", from the first automatic voices) becomes id + tuning.
+        VoiceTune tune;
+        v.windowsVoice = QString::fromStdWString(parseVoiceKey(v.windowsVoice.toStdWString(), tune));
+        v.pitch = std::clamp(object.value(QStringLiteral("pitch")).toDouble(tune.pitch), 0.5, 1.5);
+        v.rate = std::clamp(object.value(QStringLiteral("rate")).toDouble(1.0), 0.5, 2.0);
+        v.stability = std::clamp(object.value(QStringLiteral("stability")).toDouble(-1.0), -1.0, 1.0);
+        v.style = std::clamp(object.value(QStringLiteral("style")).toDouble(-1.0), -1.0, 1.0);
+        v.genderSet = std::clamp(object.value(QStringLiteral("gender")).toInt(0), 0, 2);
+        v.male = std::clamp(object.value(QStringLiteral("male")).toDouble(0), 0.0, 1000.0);
+        v.female = std::clamp(object.value(QStringLiteral("female")).toDouble(0), 0.0, 1000.0);
+        // Files from before automatic voices: a character with a voice chose it.
+        v.autoVoice = object.contains(QStringLiteral("autoVoice")) ? object.value(QStringLiteral("autoVoice")).toBool()
+                                                                    : v.windowsVoice.isEmpty() && v.elevenVoice.isEmpty();
+        v.assignedFor = genderOf(v);
+        // A voice known only from subtitles has a name and no fingerprint.
+        if (!v.name.isEmpty() && voices_.size() < size_t(maxVoices))
             voices_.push_back(std::move(v));
     }
 }
@@ -186,12 +224,15 @@ void CharacterVoices::save() const {
         QJsonArray embedding;
         for (const float x : v.embedding) embedding.append(std::round(double(x) * 100000.0) / 100000.0);
         list.append(QJsonObject{{"name", v.name}, {"samples", v.samples}, {"windowsVoice", v.windowsVoice},
-                                {"elevenVoice", v.elevenVoice}, {"embedding", embedding}});
+                                {"elevenVoice", v.elevenVoice}, {"embedding", embedding}, {"gender", v.genderSet},
+                                {"male", std::round(v.male * 100.0) / 100.0}, {"female", std::round(v.female * 100.0) / 100.0},
+                                {"autoVoice", v.autoVoice}, {"pitch", v.pitch}, {"rate", v.rate},
+                                {"stability", v.stability}, {"style", v.style}});
     }
     QSaveFile file(file_);
     if (!file.open(QIODevice::WriteOnly)) return;
     file.write(QJsonDocument(QJsonObject{{"enabled", enabled_}, {"threshold", threshold_},
-        {"elevenDefault", elevenDefault_}, {"characters", list}}).toJson(QJsonDocument::Indented));
+        {"elevenDefault", elevenDefault_}, {"autoVoices", autoVoices_}, {"characters", list}}).toJson(QJsonDocument::Indented));
     file.commit();
 }
 
@@ -235,6 +276,7 @@ void CharacterVoices::setEnabled(bool value) {
     if (enabled_ == value) return;
     enabled_ = value;
     if (!value) clearLines();
+    else assignAll();
     save();
     emit changed();
 }
@@ -299,6 +341,11 @@ void CharacterVoices::addLine(qint64 beginUs, qint64 endUs, std::vector<float> e
             for (size_t i = 0; i < clip.size(); ++i)
                 v.clip[i] = int16_t(std::lround(std::clamp(clip[i], -1.0f, 1.0f) * 32767.0f));
         }
+        // The pitch of the line hints at a man's or a woman's voice.
+        const auto pitch = gender::ofPitch(gender::pitchHz(clip.data(), clip.size(), asr::sampleRate));
+        v.male += pitch.male;
+        v.female += pitch.female;
+        if (assignVoices(v) && !v.name.isEmpty()) save();
         currentId_ = v.id;
         lastSpeaker_ = label(v);
     } else {
@@ -335,14 +382,154 @@ const CharacterVoices::Voice* CharacterVoices::voiceOfLine(qint64 endUs) const {
     return row >= 0 ? &voices_[size_t(row)] : nullptr;
 }
 
+const CharacterVoices::Voice* CharacterVoices::voiceNamed(const QString& name) const {
+    const auto key = nameKey(name);
+    if (!enabled_ || key.isEmpty()) return nullptr;
+    const auto it = std::ranges::find_if(voices_, [&](const Voice& v) { return nameKey(v.name) == key; });
+    return it == voices_.end() ? nullptr : &*it;
+}
+
+QString CharacterVoices::windowsVoiceNamed(const QString& name) const {
+    const auto* v = voiceNamed(name);
+    return v ? windowsKey(*v) : QString{};
+}
+
+QString CharacterVoices::elevenVoiceNamed(const QString& name) const {
+    const auto* v = voiceNamed(name);
+    return v ? elevenKey(*v) : QString{};
+}
+
+QString CharacterVoices::windowsKey(const Voice& v) const {
+    return QString::fromStdWString(voiceKey(v.windowsVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0}));
+}
+
+QString CharacterVoices::elevenKey(const Voice& v) const {
+    return QString::fromStdWString(voiceKey(v.elevenVoice.toStdWString(), {1.0, v.rate, v.stability, v.style}));
+}
+
+std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitSpeakers(const QString& subtitle) {
+    // A name is one to three capitalised words right before a colon ("Jason:",
+    // "LUCIA :", "Officer Brown:"). It counts at the start of the line or after
+    // the end of a sentence, so "Note: 12:30" in the middle of a line is text.
+    // The colon may end the text: OCR can catch the name before the line.
+    static const QRegularExpression tag(QStringLiteral(
+        R"((\p{Lu}[\p{L}\p{M}'\x{2019}.\-]*(?:\s\p{Lu}[\p{L}\p{M}'\x{2019}.\-]*){0,2})\s?[:;\x{FF1A}](?:\s+|$))"));
+    static const QString sentenceEnd = QStringLiteral(".!?\"") + QChar(0x2026) + QChar(0x201D) + QChar(0x00BB);
+    const auto text = subtitle.simplified();
+    struct Tag { qsizetype start, end; QString name; };
+    std::vector<Tag> tags;
+    for (auto it = tag.globalMatch(text); it.hasNext();) {
+        const auto m = it.next();
+        const auto before = text.left(m.capturedStart()).trimmed();
+        const bool lineStart = std::ranges::all_of(before, isDash);
+        const bool afterSentence = !before.isEmpty() && sentenceEnd.contains(before.back());
+        if (lineStart || afterSentence) tags.push_back({m.capturedStart(), m.capturedEnd(), cleanName(m.captured(1))});
+    }
+    std::vector<SpokenPart> parts;
+    auto add = [&](QString speaker, qsizetype tagFrom, qsizetype from, qsizetype to) {
+        while (from < to && (text[from].isSpace() || isDash(text[from]))) ++from;
+        while (to > from && text[to - 1].isSpace()) --to;
+        auto line = text.mid(from, to - from);
+        // Punctuation left over from a cut ("!" before the next name) is not a line.
+        if (std::ranges::none_of(line, [](QChar c) { return c.isLetterOrNumber(); })) return;
+        if (!parts.empty() && parts.back().speaker == speaker) {
+            parts.back().text += u' ' + line;
+            parts.back().to = to;
+        } else {
+            parts.push_back({std::move(speaker), std::move(line), tagFrom, to, from});
+        }
+    };
+    add({}, 0, 0, tags.empty() ? text.size() : tags.front().start);
+    for (size_t i = 0; i < tags.size(); ++i)
+        add(tags[i].name, tags[i].start, tags[i].end, i + 1 < tags.size() ? tags[i + 1].start : text.size());
+    return parts;
+}
+
+std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitKnownSpeakers(const QString& subtitle) const {
+    auto parts = splitSpeakers(subtitle);
+    if (parts.empty() || !parts.front().speaker.isEmpty() || !enabled_) return parts;
+    // "JASON Bouge !" or "Jason. Bouge !": a known name, written in capitals or
+    // followed by a mark, at the very start. "Jason est parti" stays text.
+    auto& first = parts.front();
+    const auto words = first.text.split(u' ', Qt::SkipEmptyParts);
+    for (qsizetype n = std::min<qsizetype>(3, words.size() - 1); n >= 1; --n) {
+        const auto candidate = words.mid(0, n).join(u' ');
+        const auto* v = voiceNamed(candidate);
+        if (!v) continue;
+        static const QString marks = QStringLiteral(":;.,-|>") + QChar(0x2013) + QChar(0x2014) + QChar(0xFF1A);
+        const bool capitals = candidate == candidate.toUpper() && nameKey(candidate).size() >= 2;
+        const QChar last = candidate.back();
+        const QChar next = words[n].front();
+        if (!capitals && !marks.contains(last) && !marks.contains(next)) continue;
+        qsizetype at = first.textFrom + candidate.size();
+        const auto simple = subtitle.simplified();
+        while (at < first.to && (simple[at].isSpace() || marks.contains(simple[at]))) ++at;
+        const auto rest = simple.mid(at, first.to - at).trimmed();
+        if (std::ranges::none_of(rest, [](QChar c) { return c.isLetterOrNumber(); })) continue;
+        first.speaker = v->name;
+        first.text = rest;
+        first.textFrom = at;
+        break;
+    }
+    return parts;
+}
+
+void CharacterVoices::heardName(const QString& name, const QString& line, const QString& newText) {
+    const auto clean = cleanName(name);
+    const auto key = nameKey(clean);
+    if (!enabled_ || key.isEmpty()) return;
+    int row = -1;
+    for (size_t i = 0; i < voices_.size(); ++i)
+        if (nameKey(voices_[i].name) == key) { row = int(i); break; }
+    lastNew_ = row < 0;
+    if (row < 0) {
+        // As for heard voices: a full list drops the unnamed voice heard least recently.
+        if (voices_.size() >= size_t(maxVoices)) {
+            int oldest = -1;
+            for (size_t i = 0; i < voices_.size(); ++i)
+                if (voices_[i].name.isEmpty() && (oldest < 0 || voices_[i].lastHeard < voices_[size_t(oldest)].lastHeard))
+                    oldest = int(i);
+            eraseRow(oldest);
+        }
+        if (voices_.size() >= size_t(maxVoices)) return;
+        Voice v;
+        v.id = nextId_++;
+        v.name = clean;
+        row = int(voices_.size());
+        model_.beginInsertRows({}, row, row);
+        voices_.push_back(std::move(v));
+        model_.endInsertRows();
+        emit voicesChanged();
+    }
+    auto& v = voices_[size_t(row)];
+    ++v.samples;
+    v.lastHeard = ++heardCounter_;
+    v.lastLine = line.left(300);
+    // What the character says about themself ("je suis prête") hints at their gender.
+    const auto said = gender::ofLine(newText.isEmpty() ? line : newText);
+    v.male += said.male;
+    v.female += said.female;
+    assignVoices(v);
+    const int previousRow = rowOf(currentId_);
+    currentId_ = v.id;
+    lastSpeaker_ = label(v);
+    lastScore_ = 1.0;
+    lines_.push_back({0, 0, v.id});
+    while (lines_.size() > maxLines) lines_.pop_front();
+    save();
+    refreshRow(previousRow);
+    refreshRow(row);
+    emit speakerChanged();
+}
+
 QString CharacterVoices::windowsVoiceFor(qint64 endUs) const {
     const auto* v = voiceOfLine(endUs);
-    return v ? v->windowsVoice : QString{};
+    return v ? windowsKey(*v) : QString{};
 }
 
 QString CharacterVoices::elevenVoiceFor(qint64 endUs) const {
     const auto* v = voiceOfLine(endUs);
-    return v ? v->elevenVoice : QString{};
+    return v ? elevenKey(*v) : QString{};
 }
 
 void CharacterVoices::renameVoice(int row, const QString& name) {
@@ -358,10 +545,14 @@ void CharacterVoices::renameVoice(int row, const QString& name) {
         auto& into = *other;
         blend(into.embedding, std::min(into.samples, sampleWeightCap), from.embedding, std::min(from.samples, sampleWeightCap));
         into.samples += from.samples;
+        into.male += from.male;
+        into.female += from.female;
+        if (!into.genderSet) into.genderSet = from.genderSet;
         if (into.windowsVoice.isEmpty()) into.windowsVoice = from.windowsVoice;
         if (into.elevenVoice.isEmpty()) into.elevenVoice = from.elevenVoice;
         if (from.lastHeard > into.lastHeard || into.clip.empty()) {
             if (!from.clip.empty()) into.clip = from.clip;
+            if (!from.lastLine.isEmpty()) into.lastLine = from.lastLine;
             into.lastHeard = std::max(into.lastHeard, from.lastHeard);
         }
         const int intoId = into.id, fromId = from.id;
@@ -374,6 +565,7 @@ void CharacterVoices::renameVoice(int row, const QString& name) {
         auto& v = voices_[size_t(row)];
         v.name = clean;
         if (clean.isEmpty() && v.number == 0) v.number = nextNumber_++;
+        assignVoices(v); // the name may tell the gender
         refreshRow(row);
     }
     if (const int current = rowOf(currentId_); current >= 0) lastSpeaker_ = label(voices_[size_t(current)]);
@@ -386,6 +578,11 @@ void CharacterVoices::playVoice(int row) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     const auto& v = voices_[size_t(row)];
     player_->cancel();
+    if (v.clip.empty() && !v.lastLine.isEmpty()) {
+        setPlaying(-1);
+        emit previewRequested(v.lastLine, windowsKey(v), elevenKey(v));
+        return;
+    }
     if (v.id == playingId_ || v.id == pendingPlayId_ || v.clip.empty()) {
         pendingPlayId_ = -1;
         setPlaying(-1);
@@ -428,6 +625,7 @@ void CharacterVoices::clearUnnamed() {
 void CharacterVoices::setWindowsVoice(int row, const QString& id) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     voices_[size_t(row)].windowsVoice = id.left(512);
+    voices_[size_t(row)].autoVoice = false;
     refreshRow(row);
     save();
 }
@@ -435,15 +633,183 @@ void CharacterVoices::setWindowsVoice(int row, const QString& id) {
 void CharacterVoices::setElevenVoice(int row, const QString& id) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     voices_[size_t(row)].elevenVoice = id.left(64);
+    voices_[size_t(row)].autoVoice = false;
     refreshRow(row);
     save();
 }
 
+void CharacterVoices::setGender(int row, int value) {
+    if (row < 0 || size_t(row) >= voices_.size()) return;
+    auto& v = voices_[size_t(row)];
+    value = std::clamp(value, 0, 2);
+    if (v.genderSet == value) return;
+    v.genderSet = value;
+    // Saying who the character is asks for a voice that fits again.
+    v.autoVoice = true;
+    assignVoices(v);
+    refreshRow(row);
+    save();
+}
+
+void CharacterVoices::setTune(int row, double pitch, double rate, double stability, double style) {
+    if (row < 0 || size_t(row) >= voices_.size()) return;
+    auto& v = voices_[size_t(row)];
+    const auto clampOr = [](double x, double low, double high, double fallback) {
+        return std::isfinite(x) ? std::clamp(x, low, high) : fallback;
+    };
+    v.pitch = clampOr(pitch, 0.5, 1.5, 1.0);
+    v.rate = clampOr(rate, 0.5, 2.0, 1.0);
+    v.stability = stability < 0 ? -1.0 : clampOr(stability, 0.0, 1.0, -1.0);
+    v.style = style < 0 ? -1.0 : clampOr(style, 0.0, 1.0, -1.0);
+    v.autoVoice = false; // tuned by hand: automatic voices leave it alone
+    refreshRow(row);
+    save();
+}
+
+void CharacterVoices::previewVoice(int row) {
+    if (row < 0 || size_t(row) >= voices_.size()) return;
+    const auto& v = voices_[size_t(row)];
+    auto text = v.lastLine;
+    if (text.isEmpty()) {
+        // A sample in the language the voices read, not the interface language.
+        const auto primary = language_.section(u'-', 0, 0).toLower();
+        const auto who = label(v);
+        text = primary == u"fr" ? QStringLiteral("Bonjour, je suis %1. Voici ma voix.").arg(who)
+             : primary == u"es" ? QStringLiteral("Hola, soy %1. Esta es mi voz.").arg(who)
+             : primary == u"de" ? QStringLiteral("Hallo, ich bin %1. Das ist meine Stimme.").arg(who)
+             : primary == u"it" ? QStringLiteral("Ciao, sono %1. Questa è la mia voce.").arg(who)
+             : primary == u"pt" ? QStringLiteral("Olá, eu sou %1. Esta é a minha voz.").arg(who)
+             : primary == u"zh" ? QStringLiteral("你好，我是%1。这是我的声音。").arg(who)
+             : primary == u"ja" ? QStringLiteral("こんにちは、%1です。これが私の声です。").arg(who)
+             : QStringLiteral("Hello, I am %1. This is my voice.").arg(who);
+    }
+    player_->cancel();
+    setPlaying(-1);
+    emit previewRequested(text, windowsKey(v), elevenKey(v));
+}
+
+void CharacterVoices::setAutoVoices(bool value) {
+    if (autoVoices_ == value) return;
+    autoVoices_ = value;
+    if (value) assignAll();
+    save();
+    emit changed();
+}
+
+int CharacterVoices::genderOf(const Voice& v) const {
+    if (v.genderSet) return v.genderSet;
+    double male = v.male, female = v.female;
+    switch (gender::ofName(v.name)) {
+    case gender::Male: male += 3; break;
+    case gender::Female: female += 3; break;
+    default: break;
+    }
+    if (male - female >= 2) return gender::Male;
+    if (female - male >= 2) return gender::Female;
+    return gender::Unknown;
+}
+
+namespace {
+// The same Windows voice, lower and higher, as more voices to hand out.
+constexpr double windowsPitches[] = {1.0, 0.85, 1.15, 0.75, 1.25};
+}
+
+// The least used voice of the gender (any voice when none fits). Lines without
+// a name are read with the default voice, so it counts as used once.
+std::pair<QString, double> CharacterVoices::pickWindowsVoice(int g, int forId) const {
+    std::vector<const WindowsChoice*> pool;
+    for (const auto& c : windowsChoices_)
+        if (g == gender::Unknown || c.gender == g) pool.push_back(&c);
+    const bool fallback = pool.empty();
+    if (fallback)
+        for (const auto& c : windowsChoices_) pool.push_back(&c);
+    if (pool.empty()) return {QString{}, 1.0};
+    std::vector<double> pitches(std::begin(windowsPitches), std::end(windowsPitches));
+    // A man read by a woman's voice (or the other way) sounds closer pitched down (up).
+    if (fallback) std::ranges::sort(pitches, [g](double a, double b) { return g == gender::Male ? a < b : a > b; });
+    // Same voice and about the same pitch sounds like the same character.
+    const auto same = [](const QString& a, double pa, const QString& b, double pb) { return a == b && std::abs(pa - pb) < 0.06; };
+    std::pair<QString, double> best{QString{}, 1.0};
+    int bestUse = INT_MAX;
+    for (const double pitch : pitches) {
+        for (const auto* c : pool) {
+            int use = same(c->id, pitch, windowsDefault_, 1.0) ? 1 : 0;
+            for (const auto& v : voices_)
+                if (v.id != forId && same(v.windowsVoice.isEmpty() ? windowsDefault_ : v.windowsVoice, v.pitch, c->id, pitch)) ++use;
+            if (use < bestUse) { bestUse = use; best = {c->id, pitch}; }
+        }
+    }
+    return best;
+}
+
+QString CharacterVoices::pickElevenVoice(int g, int forId) const {
+    QStringList pool;
+    for (const auto& entry : elevenVoices_) {
+        const auto m = entry.toMap();
+        if (g == gender::Unknown || m.value(QStringLiteral("gender")).toInt() == g) pool << m.value(QStringLiteral("id")).toString();
+    }
+    if (pool.isEmpty())
+        for (const auto& entry : elevenVoices_) pool << entry.toMap().value(QStringLiteral("id")).toString();
+    QString best;
+    int bestUse = INT_MAX;
+    for (const auto& id : pool) {
+        int use = id == elevenDefault_ ? 1 : 0;
+        for (const auto& v : voices_)
+            if (v.id != forId && (v.elevenVoice.isEmpty() ? elevenDefault_ : v.elevenVoice) == id) ++use;
+        if (use < bestUse) { bestUse = use; best = id; }
+    }
+    return best;
+}
+
+bool CharacterVoices::assignVoices(Voice& v) {
+    if (!autoVoices_ || !v.autoVoice || !enabled_) return false;
+    const int g = genderOf(v);
+    const bool regender = v.assignedFor != g;
+    bool changed = false;
+    if (!windowsChoices_.empty() && (regender || v.windowsVoice.isEmpty())) {
+        const auto [id, pitch] = pickWindowsVoice(g, v.id);
+        if (id != v.windowsVoice || pitch != v.pitch) { v.windowsVoice = id; v.pitch = pitch; changed = true; }
+    }
+    if (!elevenVoices_.isEmpty() && (regender || v.elevenVoice.isEmpty())) {
+        const auto id = pickElevenVoice(g, v.id);
+        if (id != v.elevenVoice) { v.elevenVoice = id; changed = true; }
+    }
+    if (regender) {
+        v.assignedFor = g;
+        changed = true; // the gender shown changed
+    }
+    return changed;
+}
+
+void CharacterVoices::assignAll() {
+    bool any = false;
+    for (size_t i = 0; i < voices_.size(); ++i)
+        if (assignVoices(voices_[i])) { refreshRow(int(i)); any = any || !voices_[i].name.isEmpty(); }
+    if (any) save();
+}
+
 void CharacterVoices::setLanguage(const QString& language) {
+    language_ = language;
     windowsVoices_.clear();
+    windowsChoices_.clear();
+    windowsDefault_.clear();
     windowsVoices_ << QVariantMap{{"id", QString{}}, {"label", tr("默认")}};
-    for (const auto& v : SpeechVoice::windowsVoices(language.toStdWString()))
-        windowsVoices_ << QVariantMap{{"id", QString::fromStdWString(v.id)}, {"label", QString::fromStdWString(v.name)}};
+    const auto installed = SpeechVoice::windowsVoices(language.toStdWString());
+    const auto defaultName = QString::fromStdWString(SpeechVoice::windowsVoiceNameFor(language.toStdWString()));
+    // Every installed voice can be picked (the dialog filters by language);
+    // automatic voices come from the target language only.
+    for (const auto& v : SpeechVoice::windowsVoices({})) {
+        const auto tag = QString::fromStdWString(v.language);
+        windowsVoices_ << QVariantMap{{"id", QString::fromStdWString(v.id)},
+                                      {"label", QString::fromStdWString(v.name) + QStringLiteral(" · ") + tag},
+                                      {"gender", v.gender},
+                                      {"languages", QStringList{tag.section(u'-', 0, 0).toLower()}}};
+    }
+    for (const auto& v : installed) {
+        windowsChoices_.push_back({QString::fromStdWString(v.id), v.gender});
+        if (windowsDefault_.isEmpty() && QString::fromStdWString(v.name) == defaultName) windowsDefault_ = windowsChoices_.back().id;
+    }
+    assignAll();
     emit changed();
 }
 
@@ -505,7 +871,18 @@ void CharacterVoices::refreshElevenVoices() {
             }
             auto label = v.value(QStringLiteral("name")).toString().left(60);
             if (!traits.isEmpty()) label += QStringLiteral(" · ") + traits.join(QStringLiteral(", "));
-            elevenVoices_ << QVariantMap{{"id", v.value(QStringLiteral("voice_id")).toString().left(64)}, {"label", label}};
+            const auto g = labels.value(QStringLiteral("gender")).toString().toLower();
+            // The languages the voice was checked in, and its own language label.
+            QStringList languages;
+            for (const auto& l : v.value(QStringLiteral("verified_languages")).toArray()) {
+                const auto code = l.toObject().value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
+                if (!code.isEmpty() && !languages.contains(code)) languages << code;
+            }
+            const auto own = labels.value(QStringLiteral("language")).toString().section(u'-', 0, 0).toLower().left(8);
+            if (!own.isEmpty() && !languages.contains(own)) languages << own;
+            elevenVoices_ << QVariantMap{{"id", v.value(QStringLiteral("voice_id")).toString().left(64)}, {"label", label},
+                                         {"gender", g == u"male" ? int(gender::Male) : g == u"female" ? int(gender::Female) : 0},
+                                         {"languages", languages}};
         }
         if (elevenDefault_.isEmpty() && !elevenVoices_.isEmpty()) {
             elevenDefault_ = elevenVoices_.first().toMap().value(QStringLiteral("id")).toString();
@@ -513,6 +890,7 @@ void CharacterVoices::refreshElevenVoices() {
             emit elevenChanged();
         }
         elevenStatus_ = tr("%1 个 ElevenLabs 语音").arg(elevenVoices_.size());
+        assignAll();
         emit changed();
     });
 }

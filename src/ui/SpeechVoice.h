@@ -41,7 +41,21 @@ public:
 
 struct VoiceChoice {
     std::wstring id, name, language;
+    int gender = 0; // 0 unknown, 1 male, 2 female (Windows voice metadata)
 };
+
+// How one character's voice is tuned, so characters sharing a voice still
+// sound different. pitch: Windows only (0.5..1.5); rate: multiplies the reading
+// speed; stability and style: ElevenLabs only, 0..1, below 0 = the voice's own.
+struct VoiceTune {
+    double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0;
+    bool operator==(const VoiceTune&) const = default;
+};
+// A voice key with its tuning: "id#pitch=0.85&rate=1.10&stability=0.40&style=0.30"
+// (only what differs from the defaults). An empty id is the default voice.
+std::wstring voiceKey(const std::wstring& id, const VoiceTune& tune);
+// The id of a key; its tuning goes to tune.
+std::wstring parseVoiceKey(const std::wstring& key, VoiceTune& tune);
 
 // Built on the voice thread, which has joined the multi-threaded apartment.
 std::unique_ptr<SpeechSynth> makeWindowsSynth();

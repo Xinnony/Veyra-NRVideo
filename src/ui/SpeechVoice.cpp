@@ -16,7 +16,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
+#include <cwchar>
 #include <cstring>
 #include <cwctype>
 #include <deque>
@@ -85,7 +87,9 @@ public:
             winrt::to_string(voice->Language())));
         return true;
     }
-    bool setVoice(const std::wstring& id) override {
+    bool setVoice(const std::wstring& key) override {
+        const auto id = parseVoiceKey(key, tune_);
+        try { synth_.Options().AudioPitch(tune_.pitch); } catch (...) {}
         if (!id.empty()) {
             for (const auto& voice : SpeechSynthesizer::AllVoices()) {
                 if (std::wstring(voice.Id()) != id) continue;
@@ -97,7 +101,7 @@ public:
         return id.empty();
     }
     std::optional<SpeechAudio> synthesize(const std::wstring& text, double rate) override {
-        synth_.Options().SpeakingRate(rate);
+        synth_.Options().SpeakingRate(std::clamp(rate * tune_.rate, 0.5, 3.0));
         const auto stream = synth_.SynthesizeTextToStreamAsync(winrt::hstring(text)).get();
         const auto size = uint32_t(stream.Size());
         winrt::Windows::Storage::Streams::DataReader reader(stream.GetInputStreamAt(0));
@@ -109,6 +113,7 @@ public:
 private:
     SpeechSynthesizer synth_;
     std::wstring language_;
+    VoiceTune tune_;
 };
 } // namespace
 
@@ -295,6 +300,43 @@ void SpeechVoice::setLanguage(std::wstring language) {
 
 void SpeechVoice::setVolume(float volume) { p_->volume = std::clamp(volume, 0.0f, 1.0f); }
 
+std::wstring voiceKey(const std::wstring& id, const VoiceTune& tune) {
+    std::wstring extra;
+    const auto add = [&](const wchar_t* name, double value) {
+        extra += (extra.empty() ? L"#" : L"&") + std::wstring(name) + std::format(L"={:.2f}", value);
+    };
+    if (std::abs(tune.pitch - 1.0) >= 0.005) add(L"pitch", tune.pitch);
+    if (std::abs(tune.rate - 1.0) >= 0.005) add(L"rate", tune.rate);
+    if (tune.stability >= 0) add(L"stability", tune.stability);
+    if (tune.style >= 0) add(L"style", tune.style);
+    return id + extra;
+}
+
+std::wstring parseVoiceKey(const std::wstring& key, VoiceTune& tune) {
+    tune = {};
+    const auto at = key.find(L'#');
+    if (at == std::wstring::npos) return key;
+    const auto value = [](const std::wstring& text, double low, double high, double fallback) {
+        const double v = std::wcstod(text.c_str(), nullptr);
+        return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
+    };
+    for (size_t from = at + 1; from < key.size();) {
+        auto end = key.find(L'&', from);
+        if (end == std::wstring::npos) end = key.size();
+        const auto item = key.substr(from, end - from);
+        const auto eq = item.find(L'=');
+        if (eq != std::wstring::npos) {
+            const auto name = item.substr(0, eq), text = item.substr(eq + 1);
+            if (name == L"pitch") tune.pitch = value(text, 0.5, 1.5, 1.0);
+            else if (name == L"rate") tune.rate = value(text, 0.5, 2.0, 1.0);
+            else if (name == L"stability") tune.stability = value(text, 0.0, 1.0, -1.0);
+            else if (name == L"style") tune.style = value(text, 0.0, 1.0, -1.0);
+        }
+        from = end + 1;
+    }
+    return key.substr(0, at);
+}
+
 std::vector<VoiceChoice> SpeechVoice::windowsVoices(const std::wstring& language) {
     std::vector<VoiceChoice> out;
     try {
@@ -302,7 +344,8 @@ std::vector<VoiceChoice> SpeechVoice::windowsVoices(const std::wstring& language
         for (const auto& voice : SpeechSynthesizer::AllVoices()) {
             std::wstring tag(voice.Language());
             if (!wanted.empty() && primary(lower(tag)) != wanted) continue;
-            out.push_back({std::wstring(voice.Id()), std::wstring(voice.DisplayName()), tag});
+            out.push_back({std::wstring(voice.Id()), std::wstring(voice.DisplayName()), tag,
+                           voice.Gender() == VoiceGender::Female ? 2 : 1});
         }
     } catch (...) {}
     return out;

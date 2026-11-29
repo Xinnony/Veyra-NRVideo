@@ -28,7 +28,8 @@ class SpeechVoice;
 class VoiceListModel final : public QAbstractListModel {
     Q_OBJECT
 public:
-    enum Role { Label = Qt::UserRole + 1, Name, Named, Samples, WindowsVoice, ElevenVoice, HasClip, Seconds, Current, Playing };
+    enum Role { Label = Qt::UserRole + 1, Name, Named, Samples, WindowsVoice, ElevenVoice, HasClip, Seconds, Current, Playing, LastLine,
+                Gender, GenderSet, Pitch, Rate, Stability, Style };
     explicit VoiceListModel(const CharacterVoices& owner) : owner_(owner) {}
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -47,7 +48,9 @@ class CharacterVoices final : public QObject {
     Q_PROPERTY(double modelProgress READ modelProgress NOTIFY changed)
     Q_PROPERTY(qint64 modelBytes READ modelBytes CONSTANT)
     Q_PROPERTY(QString modelStatus READ modelStatus NOTIFY changed)
-    // Rows: label, name, named, samples, windowsVoice, elevenVoice, hasClip, seconds, current, playing.
+    // Rows: label, name, named, samples, windowsVoice, elevenVoice, hasClip, seconds, current, playing, lastLine,
+    // gender (0 unknown, 1 man, 2 woman: the one in use), genderSet (0 = guessed, else set by the user),
+    // pitch, rate, stability, style (the character's voice tuning, see VoiceTune).
     Q_PROPERTY(QAbstractItemModel* voices READ voices CONSTANT)
     Q_PROPERTY(int voiceCount READ voiceCount NOTIFY voicesChanged)
     Q_PROPERTY(int unnamedCount READ unnamedCount NOTIFY voicesChanged)
@@ -58,12 +61,15 @@ class CharacterVoices final : public QObject {
     Q_PROPERTY(bool lastLineAvailable READ lastLineAvailable NOTIFY speakerChanged)
     // Similarity a line needs to be given to a voice (percent).
     Q_PROPERTY(int threshold READ threshold WRITE setThreshold NOTIFY changed)
-    // [{id, label}] for the target language.
+    // [{id, label, gender, languages}]: every installed voice ("" = default first).
     Q_PROPERTY(QVariantList windowsVoices READ windowsVoices NOTIFY changed)
     Q_PROPERTY(bool elevenKeySaved READ elevenKeySaved NOTIFY changed)
     Q_PROPERTY(QVariantList elevenVoices READ elevenVoices NOTIFY changed)
     Q_PROPERTY(QString elevenDefaultVoice READ elevenDefaultVoice WRITE setElevenDefaultVoice NOTIFY changed)
     Q_PROPERTY(QString elevenStatus READ elevenStatus NOTIFY changed)
+    // New characters get a voice of their gender that no other character uses yet
+    // (Windows: also the same voice lower or higher). A voice picked by hand stays.
+    Q_PROPERTY(bool autoVoices READ autoVoices WRITE setAutoVoices NOTIFY changed)
 public:
     CharacterVoices(const QString& dataDirectory, QObject* parent = nullptr);
     ~CharacterVoices() override;
@@ -92,13 +98,22 @@ public:
     // Names a voice. Empty makes it a detected voice again (not saved); the name
     // of another voice merges both (one character split in two by the matcher).
     Q_INVOKABLE void renameVoice(int row, const QString& name);
-    // Plays the voice's latest clip; again on the playing row stops it.
+    // Plays the voice's latest clip; again on the playing row stops it. A voice
+    // known only from subtitles has no clip: its last line is read again instead.
     Q_INVOKABLE void playVoice(int row);
     Q_INVOKABLE void removeVoice(int row);
     // Forgets every voice that has no name (noise, music, extras).
     Q_INVOKABLE void clearUnnamed();
     Q_INVOKABLE void setWindowsVoice(int row, const QString& id);
     Q_INVOKABLE void setElevenVoice(int row, const QString& id);
+    // 0 = guess it, 1 = man, 2 = woman.
+    Q_INVOKABLE void setGender(int row, int gender);
+    // Tunes a character's voice (see VoiceTune; stability/style below 0 = the voice's own).
+    Q_INVOKABLE void setTune(int row, double pitch, double rate, double stability, double style);
+    // Reads the character's last line (or a sample sentence) with its tuned speech voice.
+    Q_INVOKABLE void previewVoice(int row);
+    bool autoVoices() const { return autoVoices_; }
+    void setAutoVoices(bool value);
 
     QVariantList windowsVoices() const { return windowsVoices_; }
     void setLanguage(const QString& language);
@@ -114,6 +129,23 @@ public:
     QString elevenStatus() const { return elevenStatus_; }
     QString elevenVoiceName(const QString& id) const;
 
+    // A game subtitle split by speaker: "Jason: Move! Lucia: Go." gives two
+    // parts. Text before any name (or with none) has an empty speaker.
+    // from/to: where the part (its name tag included) is in subtitle.simplified();
+    // textFrom: where its text starts there.
+    struct SpokenPart { QString speaker, text; qsizetype from = 0, to = 0, textFrom = 0; };
+    static std::vector<SpokenPart> splitSpeakers(const QString& subtitle);
+    // As splitSpeakers, and a line that starts with the name of a known
+    // character without the colon (the OCR missed it) is theirs too.
+    std::vector<SpokenPart> splitKnownSpeakers(const QString& subtitle) const;
+    // From game subtitles: the line was said by this name. Finds or adds the
+    // named voice (no fingerprint) and makes it the current speaker.
+    // newText: the part of the line not seen before (a line that grows), for the
+    // gender clues; empty = all of it.
+    void heardName(const QString& name, const QString& line, const QString& newText = {});
+    // Voice keys of the voice with this name; empty = default voice.
+    QString windowsVoiceNamed(const QString& name) const;
+    QString elevenVoiceNamed(const QString& name) const;
     // From the recognizer: one final line's fingerprint and audio (16 kHz mono).
     void addLine(qint64 beginUs, qint64 endUs, std::vector<float> embedding, const std::vector<float>& clip);
     // Voice keys for a line that ended at endUs (-1: the latest line). Empty = default voice.
@@ -127,6 +159,8 @@ signals:
     void speakerChanged();
     // The ElevenLabs key or default voice changed: the voice engine must be rebuilt.
     void elevenChanged();
+    // Read this line with these voice keys (play button of a subtitle voice).
+    void previewRequested(const QString& text, const QString& windowsVoice, const QString& elevenVoice);
 
 private:
     friend class VoiceListModel;
@@ -138,7 +172,13 @@ private:
         int samples = 0;
         QString windowsVoice, elevenVoice;
         std::vector<int16_t> clip;    // latest usable line, 16 kHz mono, memory only
+        QString lastLine;             // latest subtitle line, memory only
         uint64_t lastHeard = 0;
+        int genderSet = 0;            // set by the user; 0 = guessed
+        double male = 0, female = 0;  // evidence from lines and pitch (the name adds its own)
+        bool autoVoice = true;        // the voices were picked automatically
+        int assignedFor = -1;         // the gender they were picked for
+        double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0; // VoiceTune
     };
     struct Line {
         qint64 beginUs = 0, endUs = 0;
@@ -150,9 +190,20 @@ private:
     QString label(const Voice& voice) const;
     int rowOf(int id) const;
     const Voice* voiceOfLine(qint64 endUs) const;
+    const Voice* voiceNamed(const QString& name) const;
     void refreshRow(int row);
     void eraseRow(int row);
     void setPlaying(int id);
+    int genderOf(const Voice& voice) const;
+    // Picks voices for an automatic character when it has none or its gender changed.
+    bool assignVoices(Voice& voice);
+    void assignAll();
+    // The voice id and the pitch that sets it apart from the others.
+    std::pair<QString, double> pickWindowsVoice(int gender, int forId) const;
+    // The keys handed to the speech engines: voice id plus the character's tuning.
+    QString windowsKey(const Voice& voice) const;
+    QString elevenKey(const Voice& voice) const;
+    QString pickElevenVoice(int gender, int forId) const;
 
     const QString file_;
     ModelAssets assets_;
@@ -161,6 +212,11 @@ private:
     std::vector<Voice> voices_;
     std::deque<Line> lines_;
     QVariantList windowsVoices_, elevenVoices_;
+    struct WindowsChoice { QString id; int gender = 0; };
+    std::vector<WindowsChoice> windowsChoices_; // installed voices of the language
+    QString windowsDefault_;                    // the language's default voice id
+    QString language_;                          // target language (sample sentences)
+    bool autoVoices_ = true;
     QString lastSpeaker_, elevenDefault_, elevenStatus_;
     std::string elevenKey_;
     double lastScore_ = 0.0;

@@ -2,6 +2,8 @@
 #include "../../src/ui/LiveTranslation.h"
 #include "../../src/ui/AsrProtocol.h"
 #include "../../src/ui/AsrWorker.h"
+#include "../../src/ui/SpeakerGender.h"
+#include <numbers>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -421,6 +423,134 @@ void apiChecks(const QString& root, const QByteArray& mode = {}) {
 
 // On-screen text (capture card / PS5 subtitles): the bridge hands over the engine's
 // settled line. Needs no Live Captions and no OCR language: the line is supplied here.
+void speakerSplitChecks() {
+    using veyra::ui::CharacterVoices;
+    auto parts = CharacterVoices::splitSpeakers(QStringLiteral("Jason : Bouge ! LUCIA: Je suis là."));
+    check(parts.size() == 2 && parts[0].speaker == QStringLiteral("Jason") && parts[0].text == QStringLiteral("Bouge !") &&
+          parts[1].speaker == QStringLiteral("LUCIA") && parts[1].text == QStringLiteral("Je suis là."),
+          "subtitle split into its two speakers");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("- Officier Brown: Halte. Il est 12:30"));
+    check(parts.size() == 1 && parts[0].speaker == QStringLiteral("Officier Brown") &&
+          parts[0].text == QStringLiteral("Halte. Il est 12:30"), "two-word name and a clock time inside the line");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("On y va. Attends-moi"));
+    check(parts.size() == 1 && parts[0].speaker.isEmpty(), "a line without a name keeps the default voice");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("Jason :"));
+    check(parts.empty(), "a name caught before its line is not read aloud");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("Jason: Bouge !"));
+    check(parts.size() == 1 && parts[0].from == 0 && parts[0].textFrom == 7 && parts[0].to == 14,
+          "a part knows where its name and its text are");
+}
+
+void voiceKeyChecks() {
+    using namespace veyra::ui;
+    VoiceTune tune;
+    check(voiceKey(L"paul", {}) == L"paul" && parseVoiceKey(L"paul", tune) == L"paul" && tune == VoiceTune{},
+          "an untuned voice key is the voice id");
+    const auto key = voiceKey(L"paul", {0.85, 1.1, 0.4, -1.0});
+    check(key == L"paul#pitch=0.85&rate=1.10&stability=0.40" && parseVoiceKey(key, tune) == L"paul" &&
+          std::abs(tune.pitch - 0.85) < 1e-9 && std::abs(tune.rate - 1.1) < 1e-9 && std::abs(tune.stability - 0.4) < 1e-9 &&
+          tune.style < 0, "voice tuning goes through the key and back");
+    parseVoiceKey(L"#pitch=9&rate=abc", tune);
+    check(tune.pitch == 1.5 && tune.rate == 0.5, "tuning out of range is clamped");
+}
+
+void genderChecks() {
+    namespace gender = veyra::ui::gender;
+    check(gender::ofName(QStringLiteral("Lucia")) == gender::Female && gender::ofName(QStringLiteral("JASON")) == gender::Male &&
+          gender::ofName(QStringLiteral("Hélène")) == gender::Female && gender::ofName(QStringLiteral("Jean-Pierre")) == gender::Male,
+          "common first names tell the gender");
+    check(gender::ofName(QStringLiteral("Madame Roux")) == gender::Female && gender::ofName(QStringLiteral("Officier Brown")) == gender::Unknown &&
+          gender::ofName(QStringLiteral("Policière")) == gender::Female && gender::ofName(QStringLiteral("Le garde")) == gender::Male &&
+          gender::ofName(QStringLiteral("Alex")) == gender::Unknown,
+          "titles and role words tell the gender; shared names stay unknown");
+    auto e = gender::ofLine(QStringLiteral("Je suis désolée, je suis vraiment prête."));
+    check(e.female == 2 && e.male == 0, "French agreement: a woman speaking of herself");
+    e = gender::ofLine(QStringLiteral("Je ne suis pas sûr. Je me suis trompé."));
+    check(e.male == 2 && e.female == 0, "French agreement: a man speaking of himself");
+    e = gender::ofLine(QStringLiteral("Je suis sur le toit, je suis là."));
+    check(e.male == 0 && e.female == 0, "no agreement, no clue");
+    const auto voiced = [](double hz) {
+        std::vector<float> pcm(16000);
+        for (size_t i = 0; i < pcm.size(); ++i) {
+            const double t = double(i) / 16000.0;
+            pcm[i] = float(0.5 * std::sin(2 * std::numbers::pi * hz * t) + 0.3 * std::sin(4 * std::numbers::pi * hz * t) + 0.2 * std::sin(6 * std::numbers::pi * hz * t));
+        }
+        return gender::pitchHz(pcm.data(), pcm.size(), 16000);
+    };
+    const double low = voiced(118), high = voiced(215);
+    check(std::abs(low - 118) < 6 && std::abs(high - 215) < 10, "voice pitch measured");
+    check(gender::ofPitch(low).male > 0 && gender::ofPitch(high).female > 0, "low pitch hints a man, high a woman");
+    std::vector<float> silence(16000, 0.0f);
+    check(gender::pitchHz(silence.data(), silence.size(), 16000) == 0, "silence has no pitch");
+}
+
+void voiceOnlyChecks(const QString& root) {
+    LiveTranslation translation(root);
+    translation.setRecognitionSource(LiveTranslation::ScreenText);
+    translation.setTargetLanguage(QStringLiteral("fr"));
+    translation.setVoiceVolume(0); // the test reads lines aloud: keep the speakers quiet
+    translation.setVoiceOnly(true);
+    check(translation.voiceOnly() && translation.voiceEnabled(), "voice-only turns reading aloud on");
+    check(translation.screenTextLanguage() == QStringLiteral("fr"), "voice-only reads the picture in the target language");
+    auto* characters = qobject_cast<veyra::ui::CharacterVoices*>(translation.characterVoices());
+    characters->setEnabled(true);
+    translation.setEnabled(true);
+    check(translation.enabled(), "voice-only starts without a translator");
+    translation.setPlayback(9, true, false);
+    translation.acceptScreenText(QString(), true, QString());
+    translation.acceptScreenText(QStringLiteral("Jason : Bouge de là !"), true, QString());
+    QTest::qWait(400);
+    check(translation.caption().isEmpty() && translation.translated().isEmpty(), "voice-only shows no overlay");
+    check(characters->voiceCount() == 1 && characters->lastSpeaker() == QStringLiteral("Jason"),
+          "the subtitle name becomes a character");
+    characters->setWindowsVoice(0, QStringLiteral("fixture-voice"));
+    check(characters->windowsVoiceNamed(QStringLiteral("JASON")) == QStringLiteral("fixture-voice"),
+          "the character voice is found by name, whatever its case");
+    translation.acceptScreenText(QStringLiteral("Jason : Bouge de là ! Lucia : Non."), true, QString());
+    QTest::qWait(200);
+    check(characters->voiceCount() == 2 && characters->lastSpeaker() == QStringLiteral("Lucia"),
+          "a line that grows reads only its new part");
+    // The name first, its line a moment later: the line keeps the name's voice.
+    translation.acceptScreenText(QStringLiteral("Marc :"), true, QString());
+    QTest::qWait(150);
+    check(characters->lastSpeaker() == QStringLiteral("Lucia"), "a name alone reads nothing yet");
+    translation.acceptScreenText(QStringLiteral("Marc : Je suis prêt."), true, QString());
+    QTest::qWait(150);
+    check(characters->voiceCount() == 3 && characters->lastSpeaker() == QStringLiteral("Marc"),
+          "the line after a lone name is that character's");
+    translation.acceptScreenText(QStringLiteral("JASON On y va."), true, QString());
+    QTest::qWait(150);
+    check(characters->lastSpeaker() == QStringLiteral("Jason"), "a known name in capitals counts without its colon");
+    const auto* model = characters->voices();
+    const auto row = [&](const QString& name) {
+        for (int i = 0; i < model->rowCount(); ++i)
+            if (model->index(i, 0).data(veyra::ui::VoiceListModel::Name).toString() == name) return i;
+        return -1;
+    };
+    const auto genderAt = [&](int r) { return model->index(r, 0).data(veyra::ui::VoiceListModel::Gender).toInt(); };
+    const auto voiceAt = [&](int r) { return model->index(r, 0).data(veyra::ui::VoiceListModel::WindowsVoice).toString(); };
+    const int lucia = row(QStringLiteral("Lucia")), marc = row(QStringLiteral("Marc"));
+    check(lucia >= 0 && marc >= 0 && genderAt(lucia) == 2 && genderAt(marc) == 1, "subtitle characters get a gender");
+    const auto keyOf = [&](const char* name) { return characters->windowsVoiceNamed(QString::fromLatin1(name)); };
+    if (characters->windowsVoices().size() > 1)
+        check(!voiceAt(lucia).isEmpty() && !voiceAt(marc).isEmpty() && keyOf("Lucia") != keyOf("Marc") &&
+              voiceAt(row(QStringLiteral("Jason"))) == QStringLiteral("fixture-voice"),
+              "automatic voices differ per character and a voice picked by hand stays");
+    characters->setGender(marc, 2);
+    check(genderAt(marc) == 2, "the gender can be set by hand");
+    characters->setTune(row(QStringLiteral("Jason")), 0.8, 1.2, 0.3, 0.6);
+    check(keyOf("Jason") == QStringLiteral("fixture-voice#pitch=0.80&rate=1.20") &&
+          characters->elevenVoiceNamed(QStringLiteral("Jason")).endsWith(QStringLiteral("#rate=1.20&stability=0.30&style=0.60")),
+          "a character's tuning reaches the engine voice keys");
+    translation.setReadNames(true);
+    translation.setEnabled(false);
+    LiveTranslation reloaded(root);
+    auto* saved = qobject_cast<veyra::ui::CharacterVoices*>(reloaded.characterVoices());
+    check(reloaded.voiceOnly() && reloaded.readNames() && saved->voiceCount() == 3 &&
+          saved->windowsVoiceNamed(QStringLiteral("Jason")) == QStringLiteral("fixture-voice#pitch=0.80&rate=1.20"),
+          "voice-only and subtitle characters are kept between runs");
+}
+
 void screenChecks(const QString& root) {
     LiveTranslation translation(root);
     translation.setRecognitionSource(LiveTranslation::ScreenText);
@@ -627,6 +757,10 @@ int main(int argc, char** argv) {
         return failures ? 1 : 0;
     }
     const auto root = args.at(1);
+    speakerSplitChecks();
+    voiceKeyChecks();
+    genderChecks();
+    voiceOnlyChecks(QDir(root).filePath(QStringLiteral("voice-only")));
     screenChecks(QDir(root).filePath(QStringLiteral("screen")));
     secondLineChecks(QDir(root).filePath(QStringLiteral("second-line")));
     if (!LiveTranslation::windowsCaptionsSupported()) {

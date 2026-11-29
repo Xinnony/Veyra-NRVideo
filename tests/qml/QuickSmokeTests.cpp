@@ -72,6 +72,7 @@ QtObject {
         property bool screenTextSupported: true
         property int screenRegion: 0
         property rect customRegion: Qt.rect(0.08, 0.70, 0.84, 0.27)
+        property rect screenRect: customRegion
         property string screenReading: ""
         property int screenWords: 0
         property bool windowsCaptionsSupported: true
@@ -114,6 +115,8 @@ QtObject {
         function cancelModelDownload() { downloading = false }
         property bool translateDraft: true
         property bool voiceEnabled: false
+        property bool voiceOnly: false
+        property bool readNames: false
         property int voiceEngine: 0
         property string voiceName: ""
         property int voiceVolume: 100
@@ -145,14 +148,18 @@ QtObject {
             property int played: -1
             property string renamed: ""
             property ListModel voices: ListModel {
-                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false }
-                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false }
+                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0 }
+                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0 }
             }
             function playVoice(row) { played = row }
             function renameVoice(row, value) { renamed = value }
             function removeVoice(row) {}
             function clearUnnamed() {}
             function setWindowsVoice(row, id) {}
+            function setGender(row, g) {}
+            function setTune(row, p, r, s, st) {}
+            function previewVoice(row) {}
+            property bool autoVoices: true
             function setElevenVoice(row, id) {}
         }
     }
