@@ -536,6 +536,16 @@ void voiceOnlyChecks(const QString& root) {
         check(!voiceAt(lucia).isEmpty() && !voiceAt(marc).isEmpty() && keyOf("Lucia") != keyOf("Marc") &&
               voiceAt(row(QStringLiteral("Jason"))) == QStringLiteral("fixture-voice"),
               "automatic voices differ per character and a voice picked by hand stays");
+    characters->setPiperVoices(true, true);
+    const auto piperOf = [&](const char* name) {
+        veyra::ui::VoiceTune tune;
+        return QString::fromStdWString(veyra::ui::parseVoiceKey(characters->piperVoiceNamed(QString::fromLatin1(name)).toStdWString(), tune));
+    };
+    const auto* lucy = veyra::ui::asr::piperVoice(piperOf("Lucia").toStdString());
+    const auto* mark = veyra::ui::asr::piperVoice(piperOf("Marc").toStdString());
+    check(lucy && mark && lucy->gender == 2 && mark->gender == 1,
+          "Piper voices are given by gender once the extra voices are there");
+    check(characters->piperVoices().size() == 6, "every Piper voice is offered (and the default)");
     characters->setGender(marc, 2);
     check(genderAt(marc) == 2, "the gender can be set by hand");
     characters->setTune(row(QStringLiteral("Jason")), 0.8, 1.2, 0.3, 0.6);

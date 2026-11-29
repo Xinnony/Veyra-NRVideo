@@ -27,8 +27,19 @@ public:
     void download();
     void cancelDownload() { assets_.cancel(); }
 
+    // The extra French voices (Jessica, Pierre, Gilles, Tom): one optional download.
+    bool voicesInstalled() const { return extras_.installed(); }
+    bool voicesDownloading() const { return extras_.downloading(); }
+    double voicesProgress() const { return double(extras_.received()) / double(std::max<qint64>(1, extras_.totalBytes())); }
+    qint64 voicesBytes() const { return extras_.totalBytes(); }
+    QString voicesStatus() const { return extras_.status(); }
+    void downloadVoices();
+    void cancelVoicesDownload() { extras_.cancel(); }
+
     void setActive(bool active);
-    void speak(const QString& line);
+    // voice: a Piper voice key (see asr::piperVoices), empty for the base voice.
+    // interrupt: cut what is still being said.
+    void speak(const QString& line, const QString& voice = {}, bool interrupt = false);
     void cancel();
     void setVolume(float volume);
 
@@ -44,6 +55,7 @@ private:
 
     const QString root_;
     ModelAssets assets_;
+    ModelAssets extras_;
     QProcess process_;
     HANDLE job_ = nullptr;
     QByteArray lines_;

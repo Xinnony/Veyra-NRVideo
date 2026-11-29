@@ -49947,6 +49947,97 @@
    "de": "Liest die Spieluntertitel mit der Stimme jeder Figur vor (ohne Übersetzung).",
    "pt-BR": "Lê em voz alta as legendas do jogo com a voz de cada personagem (sem tradução).",
    "ru": "Озвучивает субтитры игры голосом каждого персонажа (без перевода)."
+  },
+  {
+   "zh": "更多 Piper 语音已就绪",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "更多 Piper 語音已就緒",
+   "en": "More Piper voices ready",
+   "ja": "追加の Piper 音声は準備完了",
+   "ko": "추가 Piper 목소리 준비됨",
+   "es": "Más voces de Piper listas",
+   "fr": "Voix Piper supplémentaires prêtes",
+   "de": "Weitere Piper-Stimmen bereit",
+   "pt-BR": "Mais vozes Piper prontas",
+   "ru": "Дополнительные голоса Piper готовы"
+  },
+  {
+   "zh": "更多 Piper 语音",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "更多 Piper 語音",
+   "en": "More Piper voices",
+   "ja": "追加の Piper 音声",
+   "ko": "추가 Piper 목소리",
+   "es": "Más voces de Piper",
+   "fr": "Voix Piper supplémentaires",
+   "de": "Weitere Piper-Stimmen",
+   "pt-BR": "Mais vozes Piper",
+   "ru": "Дополнительные голоса Piper"
+  },
+  {
+   "zh": "Jessica、Pierre（UPMC · CC BY-SA 4.0）、Gilles（CC0）、Tom（AGPL-3.0）· 法语 · 本机运行",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "Jessica、Pierre（UPMC · CC BY-SA 4.0）、Gilles（CC0）、Tom（AGPL-3.0）· 法語 · 本機執行",
+   "en": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · French · runs on this PC",
+   "ja": "Jessica、Pierre（UPMC · CC BY-SA 4.0）、Gilles（CC0）、Tom（AGPL-3.0）· フランス語 · この PC で実行",
+   "ko": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · 프랑스어 · 이 PC에서 실행",
+   "es": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · francés · se ejecuta en este PC",
+   "fr": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · français · fonctionne sur ce PC",
+   "de": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · Französisch · läuft auf diesem PC",
+   "pt-BR": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · francês · roda neste PC",
+   "ru": "Jessica, Pierre (UPMC · CC BY-SA 4.0), Gilles (CC0), Tom (AGPL-3.0) · французский · работает на этом ПК"
+  },
+  {
+   "zh": "下载语音",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "下載語音",
+   "en": "Download voices",
+   "ja": "音声をダウンロード",
+   "ko": "목소리 다운로드",
+   "es": "Descargar voces",
+   "fr": "Télécharger les voix",
+   "de": "Stimmen herunterladen",
+   "pt-BR": "Baixar vozes",
+   "ru": "Скачать голоса"
+  },
+  {
+   "zh": "新字幕出现时打断朗读",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "新字幕出現時打斷朗讀",
+   "en": "Cut the voice when a new subtitle appears",
+   "ja": "新しい字幕が出たら読み上げを打ち切る",
+   "ko": "새 자막이 나오면 읽기 끊기",
+   "es": "Cortar la voz cuando aparece un subtítulo nuevo",
+   "fr": "Couper la voix quand un nouveau sous-titre apparaît",
+   "de": "Stimme abbrechen, wenn ein neuer Untertitel erscheint",
+   "pt-BR": "Cortar a voz quando surge uma nova legenda",
+   "ru": "Прерывать озвучку при новом субтитре"
+  },
+  {
+   "zh": "对白很快时，新的一行会切断还没读完的上一行，语音不会落后于画面。关闭时，语音会加快并跳过太晚的句子来追上画面。",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "對白很快時，新的一行會切斷還沒讀完的上一行，語音不會落後於畫面。關閉時，語音會加快並跳過太晚的句子來追上畫面。",
+   "en": "When dialogue is fast, a new line cuts the one still being read, so the voice never lags the picture. Off: the voice speeds up and skips lines that are too late to catch up.",
+   "ja": "セリフが速いとき、新しい行がまだ読み終わっていない前の行を打ち切り、音声が映像に遅れません。オフのときは、速度を上げ、遅すぎる行を飛ばして追いつきます。",
+   "ko": "대사가 빠를 때 새 줄이 아직 다 읽지 못한 이전 줄을 끊어 목소리가 화면보다 늦지 않습니다. 끄면 속도를 높이고 너무 늦은 줄을 건너뛰어 따라잡습니다.",
+   "es": "Si el diálogo es rápido, una línea nueva corta la que aún se lee y la voz no se queda atrás. Desactivado: la voz acelera y salta las frases demasiado tardías para alcanzar la imagen.",
+   "fr": "Quand les dialogues vont vite, une nouvelle ligne coupe celle qui n'a pas fini d'être lue : la voix ne prend jamais de retard. Désactivé : la voix accélère et saute les répliques trop en retard pour rattraper l'image.",
+   "de": "Bei schnellen Dialogen bricht eine neue Zeile die noch gelesene ab, die Stimme hinkt nie hinterher. Aus: Die Stimme wird schneller und überspringt zu späte Zeilen, um aufzuholen.",
+   "pt-BR": "Com diálogos rápidos, uma nova linha corta a que ainda está sendo lida e a voz nunca atrasa. Desligado: a voz acelera e pula falas atrasadas demais para alcançar a imagem.",
+   "ru": "При быстрых диалогах новая строка прерывает недочитанную, и голос не отстаёт от изображения. Выключено: голос ускоряется и пропускает слишком запоздавшие реплики."
+  },
+  {
+   "zh": "Piper 默认只有一个法语语音：在“朗读”页下载更多 Piper 语音，或改用 Windows / ElevenLabs。",
+   "src": "qml/Veyra/LiveTranslationDialog.qml",
+   "zh-TW": "Piper 預設只有一個法語語音：在「朗讀」頁下載更多 Piper 語音，或改用 Windows / ElevenLabs。",
+   "en": "Piper has a single French voice by default: download more Piper voices in the Voice tab, or use Windows / ElevenLabs.",
+   "ja": "Piper の既定のフランス語音声は 1 つだけです。「読み上げ」タブで追加の Piper 音声をダウンロードするか、Windows / ElevenLabs を使ってください。",
+   "ko": "Piper는 기본 프랑스어 목소리가 하나뿐입니다. 읽기 탭에서 Piper 목소리를 더 받거나 Windows / ElevenLabs를 사용하세요.",
+   "es": "Piper solo trae una voz francesa: descarga más voces de Piper en la pestaña Voz, o usa Windows / ElevenLabs.",
+   "fr": "Piper n'a qu'une voix française par défaut : télécharge les voix Piper supplémentaires dans l'onglet Voix, ou utilise Windows / ElevenLabs.",
+   "de": "Piper hat standardmäßig nur eine französische Stimme: weitere Piper-Stimmen im Reiter Stimme laden oder Windows / ElevenLabs nutzen.",
+   "pt-BR": "O Piper tem só uma voz francesa por padrão: baixe mais vozes Piper na aba Voz, ou use Windows / ElevenLabs.",
+   "ru": "У Piper по умолчанию один французский голос: скачайте дополнительные голоса Piper на вкладке «Голос» или используйте Windows / ElevenLabs."
   }
  ]
 }

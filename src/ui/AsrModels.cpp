@@ -138,6 +138,63 @@ constexpr ModelAsset piper[]{
 }
 
 std::span<const ModelAsset> piperAssets() { return piper; }
+
+namespace {
+// Each archive also carries espeak-ng data; the base voice's copy is used.
+constexpr ModelFile upmcFiles[]{
+    {"fr_FR-upmc-medium.onnx", "24504fce585a390b7e5131ecab96cff44e8509ac0f8606877dc77adbfcea91d6", 21992217},
+    {"tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", 940},
+    {"MODEL_CARD", "cf1ac7309e0e04bb159b7e6ae80bc8f66bfce9bdfb3e62ae93a6f57e210ab98a", 316},
+};
+constexpr ModelFile gillesFiles[]{
+    {"fr_FR-gilles-low.onnx", "3ec698a455f75f82de35e845b74bc9c30764af14713b4c19246909387ca9a268", 18555536},
+    {"tokens.txt", "42d1a69ed2b91a51928a711aa228ed9f3dc021c6d359a3e9c4f37eb1d20f80bd", 763},
+    {"MODEL_CARD", "29d0964475ce042f5cd59c46bbd996fac785a84476c09d0973295d3528456974", 300},
+};
+constexpr ModelFile tomFiles[]{
+    {"fr_FR-tom-medium.onnx", "3ad5bd8fcd50fdebf79a642dd230ab1d1433c5daf471aa41f35e53f0489ecdd9", 18584289},
+    {"tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", 940},
+    {"MODEL_CARD", "ece4132df4a1ae2f90e22c9f01539aec14acb7f8dc8ded64edd2051945d0f1e9", 233},
+};
+constexpr ModelSource upmcSources[]{
+    {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-upmc-medium-int8.tar.bz2"},
+};
+constexpr ModelSource gillesSources[]{
+    {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-gilles-low-int8.tar.bz2"},
+};
+constexpr ModelSource tomSources[]{
+    {"https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tom-medium-int8.tar.bz2"},
+};
+constexpr ModelAsset piperExtra[]{
+    {"voices/piper-fr_FR-upmc-medium-int8",
+     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-upmc-medium-int8.tar.bz2",
+     22588190, "ec4930dd3778e19e6ea2bc0d16c5a50a82f428ba7ee43dceab1df7efbaf9f1d3",
+     upmcFiles, "vits-piper-fr_FR-upmc-medium-int8/", 1, false, upmcSources, true},
+    {"voices/piper-fr_FR-gilles-low-int8",
+     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-gilles-low-int8.tar.bz2",
+     21248965, "92d2bfd9b6b32b9787557c466b15620e453aecc10ec521762660e034941b3c43",
+     gillesFiles, "vits-piper-fr_FR-gilles-low-int8/", 1, false, gillesSources, true},
+    {"voices/piper-fr_FR-tom-medium-int8",
+     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-tom-medium-int8.tar.bz2",
+     21019617, "b158f884eb4231b8dddd372c3dc506949630c992a8e48ca692a90323e8bb4e09",
+     tomFiles, "vits-piper-fr_FR-tom-medium-int8/", 1, false, tomSources, true},
+};
+constexpr PiperVoiceInfo piperVoiceList[]{
+    {"siwis", "Siwis", 2, -1, 0, "CC BY 4.0"},
+    {"upmc:0", "Jessica", 2, 0, 0, "CC BY-SA 4.0"},
+    {"upmc:1", "Pierre", 1, 0, 1, "CC BY-SA 4.0"},
+    {"gilles", "Gilles", 1, 1, 0, "CC0"},
+    {"tom", "Tom", 1, 2, 0, "AGPL-3.0"},
+};
+}
+
+std::span<const ModelAsset> piperVoiceAssets() { return piperExtra; }
+std::span<const PiperVoiceInfo> piperVoices() { return piperVoiceList; }
+const PiperVoiceInfo* piperVoice(std::string_view id) {
+    for (const auto& v : piperVoiceList)
+        if (id == v.id) return &v;
+    return nullptr;
+}
 const ModelAsset& speakerAsset() { return speaker[0]; }
 std::span<const ModelAsset> speakerAssets() { return speaker; }
 const char* piperRuntimeVersion() { return ttsRuntimeVersion; }

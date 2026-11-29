@@ -140,6 +140,7 @@ QVariant VoiceListModel::data(const QModelIndex& index, int role) const {
     case Rate: return v.rate;
     case Stability: return v.stability;
     case Style: return v.style;
+    case PiperVoice: return v.piperVoice;
     default: return {};
     }
 }
@@ -149,7 +150,7 @@ QHash<int, QByteArray> VoiceListModel::roleNames() const {
             {WindowsVoice, "windowsVoice"}, {ElevenVoice, "elevenVoice"}, {HasClip, "hasClip"},
             {Seconds, "seconds"}, {Current, "current"}, {Playing, "playing"}, {LastLine, "lastLine"},
             {Gender, "gender"}, {GenderSet, "genderSet"}, {Pitch, "pitch"}, {Rate, "rate"},
-            {Stability, "stability"}, {Style, "style"}};
+            {Stability, "stability"}, {Style, "style"}, {PiperVoice, "piperVoice"}};
 }
 
 // --- voices -----------------------------------------------------------------
@@ -213,6 +214,7 @@ void CharacterVoices::load() {
         v.samples = std::max(1, object.value(QStringLiteral("samples")).toInt(1));
         v.windowsVoice = object.value(QStringLiteral("windowsVoice")).toString().left(512);
         v.elevenVoice = object.value(QStringLiteral("elevenVoice")).toString().left(64);
+        v.piperVoice = object.value(QStringLiteral("piperVoice")).toString().left(32);
         for (const auto& value : object.value(QStringLiteral("embedding")).toArray()) v.embedding.push_back(float(value.toDouble()));
         normalize(v.embedding);
         // A key with tuning ("id#pitch=0.85", from the first automatic voices) becomes id + tuning.
@@ -246,7 +248,7 @@ void CharacterVoices::save() const {
                                 {"elevenVoice", v.elevenVoice}, {"embedding", embedding}, {"gender", v.genderSet},
                                 {"male", std::round(v.male * 100.0) / 100.0}, {"female", std::round(v.female * 100.0) / 100.0},
                                 {"autoVoice", v.autoVoice}, {"pitch", v.pitch}, {"rate", v.rate},
-                                {"stability", v.stability}, {"style", v.style}});
+                                {"stability", v.stability}, {"style", v.style}, {"piperVoice", v.piperVoice}});
     }
     QSaveFile file(file_);
     if (!file.open(QIODevice::WriteOnly)) return;
@@ -418,6 +420,15 @@ QString CharacterVoices::elevenVoiceNamed(const QString& name) const {
     return v ? elevenKey(*v) : QString{};
 }
 
+QString CharacterVoices::piperVoiceNamed(const QString& name) const {
+    const auto* v = voiceNamed(name);
+    return v ? piperKey(*v) : QString{};
+}
+
+QString CharacterVoices::piperKey(const Voice& v) const {
+    return QString::fromStdWString(voiceKey(v.piperVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0}));
+}
+
 QString CharacterVoices::windowsKey(const Voice& v) const {
     return QString::fromStdWString(voiceKey(v.windowsVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0}));
 }
@@ -541,6 +552,11 @@ void CharacterVoices::heardName(const QString& name, const QString& line, const 
     emit speakerChanged();
 }
 
+QString CharacterVoices::piperVoiceFor(qint64 endUs) const {
+    const auto* v = voiceOfLine(endUs);
+    return v ? piperKey(*v) : QString{};
+}
+
 QString CharacterVoices::windowsVoiceFor(qint64 endUs) const {
     const auto* v = voiceOfLine(endUs);
     return v ? windowsKey(*v) : QString{};
@@ -599,7 +615,7 @@ void CharacterVoices::playVoice(int row) {
     player_->cancel();
     if (v.clip.empty() && !v.lastLine.isEmpty()) {
         setPlaying(-1);
-        emit previewRequested(v.lastLine, windowsKey(v), elevenKey(v));
+        emit previewRequested(v.lastLine, windowsKey(v), elevenKey(v), piperKey(v));
         return;
     }
     if (v.id == playingId_ || v.id == pendingPlayId_ || v.clip.empty()) {
@@ -657,6 +673,50 @@ void CharacterVoices::setElevenVoice(int row, const QString& id) {
     save();
 }
 
+void CharacterVoices::setPiperVoice(int row, const QString& id) {
+    if (row < 0 || size_t(row) >= voices_.size()) return;
+    voices_[size_t(row)].piperVoice = id.left(32);
+    voices_[size_t(row)].autoVoice = false;
+    refreshRow(row);
+    save();
+}
+
+void CharacterVoices::setPiperVoices(bool baseInstalled, bool extrasInstalled) {
+    piperVoices_.clear();
+    piperChoices_.clear();
+    piperVoices_ << QVariantMap{{"id", QString{}}, {"label", QString{}}};
+    if (baseInstalled) {
+        for (const auto& v : asr::piperVoices()) {
+            if (v.asset >= 0 && !extrasInstalled) continue;
+            const auto id = QString::fromLatin1(v.id);
+            piperVoices_ << QVariantMap{{"id", id}, {"label", QString::fromLatin1(v.name)}, {"gender", v.gender},
+                                        {"languages", QStringList{QStringLiteral("fr")}}};
+            piperChoices_.push_back({id, v.gender});
+        }
+    }
+    assignAll();
+    emit changed();
+}
+
+// The Piper voice used least at this pitch (lines without a name use Siwis).
+QString CharacterVoices::pickPiperVoice(int g, int forId, double pitch) const {
+    std::vector<const WindowsChoice*> pool;
+    for (const auto& c : piperChoices_)
+        if (g == gender::Unknown || c.gender == g) pool.push_back(&c);
+    if (pool.empty())
+        for (const auto& c : piperChoices_) pool.push_back(&c);
+    QString best;
+    int bestUse = INT_MAX;
+    for (const auto* c : pool) {
+        int use = c->id == u"siwis" && std::abs(pitch - 1.0) < 0.06 ? 1 : 0;
+        for (const auto& v : voices_)
+            if (v.id != forId && (v.piperVoice.isEmpty() ? QStringLiteral("siwis") : v.piperVoice) == c->id &&
+                std::abs(v.pitch - pitch) < 0.06) ++use;
+        if (use < bestUse) { bestUse = use; best = c->id; }
+    }
+    return best;
+}
+
 void CharacterVoices::setGender(int row, int value) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     auto& v = voices_[size_t(row)];
@@ -704,7 +764,7 @@ void CharacterVoices::previewVoice(int row) {
     }
     player_->cancel();
     setPlaying(-1);
-    emit previewRequested(text, windowsKey(v), elevenKey(v));
+    emit previewRequested(text, windowsKey(v), elevenKey(v), piperKey(v));
 }
 
 void CharacterVoices::setAutoVoices(bool value) {
@@ -789,6 +849,10 @@ bool CharacterVoices::assignVoices(Voice& v) {
         const auto [id, pitch] = pickWindowsVoice(g, v.id);
         if (id != v.windowsVoice || pitch != v.pitch) { v.windowsVoice = id; v.pitch = pitch; changed = true; }
     }
+    if (!piperChoices_.empty() && (regender || v.piperVoice.isEmpty())) {
+        const auto id = pickPiperVoice(g, v.id, v.pitch);
+        if (id != v.piperVoice) { v.piperVoice = id; changed = true; }
+    }
     if (!elevenVoices_.isEmpty() && (regender || v.elevenVoice.isEmpty())) {
         const auto id = pickElevenVoice(g, v.id);
         if (id != v.elevenVoice) { v.elevenVoice = id; changed = true; }
@@ -812,7 +876,8 @@ void CharacterVoices::setLanguage(const QString& language) {
     windowsVoices_.clear();
     windowsChoices_.clear();
     windowsDefault_.clear();
-    windowsVoices_ << QVariantMap{{"id", QString{}}, {"label", tr("默认")}};
+    // The label of the default entry is the dialog's ("Default", translated there).
+    windowsVoices_ << QVariantMap{{"id", QString{}}, {"label", QString{}}};
     const auto installed = SpeechVoice::windowsVoices(language.toStdWString());
     const auto defaultName = QString::fromStdWString(SpeechVoice::windowsVoiceNameFor(language.toStdWString()));
     // Every installed voice can be picked (the dialog filters by language);

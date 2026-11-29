@@ -34,7 +34,9 @@ using Clock = std::chrono::steady_clock;
 
 // A line older than this when its turn comes is skipped: hearing it after the
 // scene has moved on is worse than not hearing it.
-constexpr auto kMaxLineAge = std::chrono::seconds(8);
+constexpr auto kMaxLineAge = std::chrono::seconds(6);
+// With newer lines waiting, a line this late is skipped too (the voice catches up).
+constexpr auto kLateBehind = std::chrono::milliseconds(3000);
 constexpr size_t kMaxWaiting = 2;
 constexpr size_t kMaxTextChars = 400;
 
@@ -126,21 +128,55 @@ struct SpeechVoice::Impl {
         std::wstring voice;
     };
 
+    // A synthesized line waiting for the player.
+    struct Ready {
+        SpeechAudio audio;
+        uint64_t generation = 0;
+    };
+
     SynthFactory factory;
     SpeakingChanged onSpeaking;
     std::mutex mutex;
-    std::condition_variable wake;
+    std::condition_variable wake, playWake;
     std::deque<Line> waiting;
+    std::deque<Ready> ready; // at most one: the next line is made while this one plays
     std::wstring language;
     std::atomic<float> volume{1.0f};
     std::atomic<uint64_t> generation{0};
-    bool stop = false, speaking = false;
-    std::thread worker;
+    bool stop = false, speaking = false, playing = false;
+    std::thread worker, player;
 
     void setSpeaking(bool value) {
         if (speaking == value) return;
         speaking = value;
         if (onSpeaking) onSpeaking(value);
+    }
+    // Under the lock: nothing left to say.
+    void settle() {
+        if (waiting.empty() && ready.empty() && !playing) setSpeaking(false);
+    }
+
+    // Plays the synthesized lines one after the other, on its own thread so the
+    // next line is synthesized meanwhile (ElevenLabs takes a network round trip).
+    void playLoop() {
+        try { winrt::init_apartment(winrt::apartment_type::multi_threaded); } catch (...) {}
+        for (;;) {
+            Ready next;
+            {
+                std::unique_lock lock(mutex);
+                playWake.wait(lock, [this] { return stop || !ready.empty(); });
+                if (stop) break;
+                next = std::move(ready.front());
+                ready.pop_front();
+                playing = true;
+                setSpeaking(true);
+            }
+            wake.notify_one(); // room for the next line
+            if (next.generation == generation.load()) play(next.audio, next.generation);
+            std::lock_guard lock(mutex);
+            playing = false;
+            settle();
+        }
     }
 
     void run() {
@@ -155,18 +191,26 @@ struct SpeechVoice::Impl {
             std::wstring wantedLanguage;
             uint64_t lineGeneration = 0;
             size_t stillWaiting = 0;
+            bool busy = false;
             {
                 std::unique_lock lock(mutex);
-                if (waiting.empty()) setSpeaking(false);
-                wake.wait(lock, [this] { return stop || !waiting.empty(); });
+                settle();
+                // One line ahead of the player at most.
+                wake.wait(lock, [this] { return stop || (!waiting.empty() && ready.empty()); });
                 if (stop) break;
                 line = std::move(waiting.front());
                 waiting.pop_front();
                 stillWaiting = waiting.size();
+                busy = playing;
                 wantedLanguage = language;
                 lineGeneration = generation.load();
             }
-            if (!synth || Clock::now() - line.queuedAt > kMaxLineAge) continue;
+            const auto age = Clock::now() - line.queuedAt;
+            if (!synth || age > kMaxLineAge || (stillWaiting && age > kLateBehind)) {
+                if (synth) log::info("live-voice", std::format("line skipped ageMs={} waiting={}",
+                    std::chrono::duration_cast<std::chrono::milliseconds>(age).count(), stillWaiting));
+                continue;
+            }
             try {
                 if (!languageSet || wantedLanguage != voiceLanguage) {
                     voiceLanguage = wantedLanguage;
@@ -181,16 +225,21 @@ struct SpeechVoice::Impl {
                         log::warn("live-voice", "character voice unavailable, using the default voice");
                     lineVoice = line.voice;
                 }
-                // A little faster than normal, more when lines are waiting, so the
-                // voice keeps pace with dialogue instead of drifting behind it.
-                const auto audio = synth->synthesize(line.text, stillWaiting ? 1.3 : 1.1);
+                // A little faster than normal, more when lines are waiting or late, so
+                // the voice keeps pace with dialogue instead of drifting behind it.
+                double rate = 1.1 + 0.15 * double(std::min<size_t>(stillWaiting, 2));
+                if (busy) rate += 0.1;
+                if (age > std::chrono::milliseconds(1500)) rate += 0.15;
+                const auto audio = synth->synthesize(line.text, std::min(rate, 1.6));
                 if (generation.load() != lineGeneration) continue;
                 if (!audio) { log::warn("live-voice", "speech synthesis returned no audio"); continue; }
                 {
                     std::lock_guard lock(mutex);
-                    setSpeaking(true);
+                    if (generation.load() != lineGeneration) continue;
+                    ready.push_back({std::move(*audio), lineGeneration});
+                    if (!player.joinable()) player = std::thread([this] { playLoop(); });
                 }
-                play(*audio, lineGeneration);
+                playWake.notify_one();
             } catch (const winrt::hresult_error& e) {
                 log::warn("live-voice", std::format("speech synthesis failed hr=0x{:08x} {}", uint32_t(e.code()),
                     winrt::to_string(e.message())));
@@ -278,10 +327,14 @@ SpeechVoice::~SpeechVoice() {
         std::lock_guard lock(p_->mutex);
         p_->stop = true;
         p_->waiting.clear();
+        p_->ready.clear();
         ++p_->generation;
     }
     p_->wake.notify_all();
+    p_->playWake.notify_all();
     if (p_->worker.joinable()) p_->worker.join();
+    // The worker starts the player under the lock; it has stopped by now.
+    if (p_->player.joinable()) p_->player.join();
 }
 
 std::wstring SpeechVoice::windowsVoiceNameFor(const std::wstring& language) {
@@ -351,12 +404,18 @@ std::vector<VoiceChoice> SpeechVoice::windowsVoices(const std::wstring& language
     return out;
 }
 
-void SpeechVoice::speak(std::wstring text, std::wstring voice) {
+void SpeechVoice::speak(std::wstring text, std::wstring voice, bool interrupt) {
     if (text.empty()) return;
     if (text.size() > kMaxTextChars) text.resize(kMaxTextChars);
     {
         std::lock_guard lock(p_->mutex);
         if (p_->stop) return;
+        if (interrupt && (p_->playing || !p_->ready.empty() || !p_->waiting.empty())) {
+            // A new line on screen: what is still being said is cut.
+            p_->waiting.clear();
+            p_->ready.clear();
+            ++p_->generation;
+        }
         while (p_->waiting.size() >= kMaxWaiting) p_->waiting.pop_front();
         p_->waiting.push_back({std::move(text), Clock::now(), std::move(voice)});
         if (!p_->worker.joinable()) p_->worker = std::thread([impl = p_.get()] { impl->run(); });
@@ -367,6 +426,7 @@ void SpeechVoice::speak(std::wstring text, std::wstring voice) {
 void SpeechVoice::cancel() {
     std::lock_guard lock(p_->mutex);
     p_->waiting.clear();
+    p_->ready.clear();
     ++p_->generation;
 }
 

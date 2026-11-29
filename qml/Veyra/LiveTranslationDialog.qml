@@ -109,7 +109,11 @@ DialogLayer {
     property string voiceLanguageFilter: "target"
     property int voiceGenderFilter: 0
     readonly property string targetPrimary: translation ? String(translation.targetLanguage).split("-")[0].toLowerCase() : ""
-    readonly property var allVoiceChoices: elevenEngine ? elevenChoices : (chars ? chars.windowsVoices : [])
+    readonly property bool piperEngine: translation !== null && translation.voiceEngine === 1
+    // The voice list of the engine in use; the C++ lists leave the default entry's label to us.
+    readonly property var allVoiceChoices: elevenEngine ? elevenChoices
+        : (chars ? (piperEngine ? chars.piperVoices : chars.windowsVoices) : [])
+            .map(v => v.id === "" ? Object.assign({}, v, {label: qsTr("默认")}) : v)
     function languageName(code) {
         const known = root.languages.find(l => l.id.split("-")[0].toLowerCase() === code)
         return known ? known.label : code.toUpperCase()
@@ -646,6 +650,43 @@ DialogLayer {
                 value: root.translation ? root.translation.piperProgress : 0
             }
             VRow {
+                objectName: "live-translation-piper-voices"
+                visible: root.supported && root.translation && root.translation.voiceEnabled
+                    && root.translation.voiceEngine === 1 && root.translation.piperInstalled
+                label: root.translation && root.translation.piperVoicesInstalled ? qsTr("更多 Piper 语音已就绪")
+                                                                                  : qsTr("更多 Piper 语音")
+                hintBelow: true
+                hint: (root.translation && root.translation.piperVoicesStatus.length > 0
+                        ? root.translation.piperVoicesStatus + " · " : "")
+                    + qsTr("Jessica、Pierre（UPMC · CC BY-SA 4.0）、Gilles（CC0）、Tom（AGPL-3.0）· 法语 · 本机运行")
+                    + qsTr(" · 首次下载 %1 MB").arg(root.translation ? Math.ceil(root.translation.piperVoicesBytes / 1000000) : 0)
+                VButton {
+                    objectName: "live-translation-piper-voices-download"
+                    text: root.translation && root.translation.piperVoicesDownloading ? qsTr("取消下载") : qsTr("下载语音")
+                    enabled: root.translation && (!root.translation.piperVoicesInstalled || root.translation.piperVoicesDownloading)
+                    onClicked: {
+                        if (root.translation.piperVoicesDownloading) root.translation.cancelPiperVoicesDownload()
+                        else root.translation.downloadPiperVoices()
+                    }
+                }
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: root.translation !== null && root.translation.voiceEnabled && root.translation.piperVoicesDownloading
+                value: root.translation ? root.translation.piperVoicesProgress : 0
+            }
+            VRow {
+                objectName: "live-translation-voice-interrupt"
+                visible: root.supported && root.screenSource && root.translation && root.translation.voiceEnabled
+                label: qsTr("新字幕出现时打断朗读")
+                hintBelow: true
+                hint: qsTr("对白很快时，新的一行会切断还没读完的上一行，语音不会落后于画面。关闭时，语音会加快并跳过太晚的句子来追上画面。")
+                VSwitch {
+                    checked: root.translation !== null && root.translation.voiceInterrupt === true
+                    onToggled: value => { root.translation.voiceInterrupt = value }
+                }
+            }
+            VRow {
                 visible: root.supported && root.translation && root.translation.voiceEnabled
                 label: qsTr("语音音量")
                 VSlider {
@@ -737,7 +778,8 @@ DialogLayer {
                 label: qsTr("不同角色使用不同语音")
                 hintBelow: true
                 hint: root.translation && root.translation.voiceEngine === 1
-                    ? qsTr("Piper 只有一个法语语音；请改用 Windows 或 ElevenLabs 来区分角色。")
+                    && !root.translation.piperVoicesInstalled
+                    ? qsTr("Piper 默认只有一个法语语音：在“朗读”页下载更多 Piper 语音，或改用 Windows / ElevenLabs。")
                     : root.voiceOnly ? qsTr("按字幕行首的名字（例如“Jason：”）区分角色，再为每个名字选择语音。")
                     : qsTr("自动按声音区分说话人。点播放试听，给声音起名（例如 Jason），再选它的语音。")
                 VSwitch {
@@ -882,6 +924,7 @@ DialogLayer {
                     required property int samples
                     required property string windowsVoice
                     required property string elevenVoice
+                    required property string piperVoice
                     required property bool hasClip
                     required property real seconds
                     required property bool current
@@ -955,9 +998,11 @@ DialogLayer {
                                 options: root.filteredVoiceChoices
                                 // The chosen voice keeps its name even when the filter hides it.
                                 value: root.languageLabel(root.allVoiceChoices,
-                                    root.elevenEngine ? voiceRow.elevenVoice : voiceRow.windowsVoice)
+                                    root.elevenEngine ? voiceRow.elevenVoice
+                                    : root.piperEngine ? voiceRow.piperVoice : voiceRow.windowsVoice)
                                 onPicked: id => {
                                     if (root.elevenEngine) root.chars.setElevenVoice(voiceRow.index, id)
+                                    else if (root.piperEngine) root.chars.setPiperVoice(voiceRow.index, id)
                                     else root.chars.setWindowsVoice(voiceRow.index, id)
                                 }
                             }

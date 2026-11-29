@@ -3,6 +3,8 @@
 
 #include "TranslationAssets.h"
 
+#include <string_view>
+
 namespace veyra::ui {
 namespace asr {
 
@@ -17,6 +19,21 @@ std::span<const ModelAsset> assets(int model);
 // aloud (same root folder as ASR, separate runtime).
 std::span<const ModelAsset> piperAssets();
 const char* piperRuntimeVersion();
+// Optional extra French Piper voices (one download): upmc (Jessica, Pierre),
+// gilles and tom. They use the phoneme data of the base voice.
+std::span<const ModelAsset> piperVoiceAssets();
+// Every Piper voice a character can get. asset: index in piperVoiceAssets(),
+// -1 for the base voice; speaker: id inside a multi-speaker model.
+struct PiperVoiceInfo {
+    const char* id;
+    const char* name;
+    int gender; // 1 man, 2 woman
+    int asset;
+    int speaker;
+    const char* licence;
+};
+std::span<const PiperVoiceInfo> piperVoices();
+const PiperVoiceInfo* piperVoice(std::string_view id);
 // Optional speaker-embedding model (per-character voices); recognition works without it.
 const ModelAsset& speakerAsset();
 std::span<const ModelAsset> speakerAssets();

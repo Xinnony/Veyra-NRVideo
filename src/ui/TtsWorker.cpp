@@ -14,7 +14,9 @@
 #include <mmreg.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <vector>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -56,25 +58,85 @@ void writeLine(const QJsonObject& object) {
     std::fflush(stdout);
 }
 
+// The Piper models of this process: the base voice, loaded at start, and the
+// extra voices, each loaded the first time a character uses it.
+class PiperModels {
+public:
+    PiperModels(const Runtime& runtime, QString folder, int threads)
+        : runtime_(runtime), folder_(std::move(folder)), threads_(threads) {}
+    ~PiperModels() {
+        for (auto* tts : models_)
+            if (tts) runtime_.SherpaOnnxDestroyOfflineTts(tts);
+    }
+    // asset: -1 for the base voice.
+    const SherpaOnnxOfflineTts* get(int asset) {
+        const size_t slot = size_t(asset + 1);
+        if (slot >= models_.size()) return nullptr;
+        if (models_[slot] || tried_[slot]) return models_[slot];
+        tried_[slot] = true;
+        const auto base = asr::piperAssets()[1];
+        const ModelAsset& source = asset < 0 ? base : asr::piperVoiceAssets()[size_t(asset)];
+        // Extra voices are checked here, when first used, not at start-up.
+        if (asset >= 0 && !ModelAssets::verify(folder_, source, true)) {
+            writeLine({{"error", QStringLiteral("voice-verification")}, {"voice", asset}});
+            return nullptr;
+        }
+        const QDir dir(ModelAssets::path(folder_, source));
+        const auto model = dir.filePath(QString::fromLatin1(source.members[0].name)).toUtf8();
+        const auto tokens = dir.filePath(QString::fromLatin1(source.members[1].name)).toUtf8();
+        const auto data = QDir(ModelAssets::path(folder_, base)).filePath(QStringLiteral("espeak-ng-data")).toUtf8();
+        SherpaOnnxOfflineTtsConfig config{};
+        config.model.vits.model = model.constData();
+        config.model.vits.tokens = tokens.constData();
+        config.model.vits.data_dir = data.constData();
+        config.model.num_threads = threads_;
+        config.model.provider = "cpu";
+        config.max_num_sentences = 1;
+        models_[slot] = runtime_.SherpaOnnxCreateOfflineTts(&config);
+        if (!models_[slot]) writeLine({{"error", QStringLiteral("model-load")}, {"voice", asset}});
+        return models_[slot];
+    }
+private:
+    const Runtime& runtime_;
+    const QString folder_;
+    const int threads_;
+    std::vector<const SherpaOnnxOfflineTts*> models_ = std::vector<const SherpaOnnxOfflineTts*>(asr::piperVoiceAssets().size() + 1);
+    std::vector<bool> tried_ = std::vector<bool>(asr::piperVoiceAssets().size() + 1);
+};
+
 // Piper (VITS) through sherpa-onnx: espeak-ng phonemes, then the ONNX model.
 // Mono float samples at the model rate, played by SpeechVoice as IEEE float.
+// Voice keys: a PiperVoiceInfo id ("upmc:1") with an optional tuning. Pitch is
+// made by declaring a different sample rate, with the speed compensated.
 class PiperSynth final : public SpeechSynth {
 public:
-    PiperSynth(const Runtime& runtime, const SherpaOnnxOfflineTts* tts) : runtime_(runtime), tts_(tts) {}
+    PiperSynth(const Runtime& runtime, PiperModels& models) : runtime_(runtime), models_(models) {}
     bool setLanguage(const std::wstring& language) override {
-        // The installed voice is French; other languages fall back to Windows upstream.
-        return language.substr(0, language.find(L'-')) == L"fr";
+        // The installed voices are French; other languages fall back to Windows upstream.
+        return language.substr(0, language.find(L'-')) == L"fr" && models_.get(-1);
+    }
+    bool setVoice(const std::wstring& key) override {
+        const auto id = QString::fromStdWString(parseVoiceKey(key, tune_)).toStdString();
+        const auto* voice = id.empty() ? nullptr : asr::piperVoice(id);
+        asset_ = voice ? voice->asset : -1;
+        speaker_ = voice ? voice->speaker : 0;
+        return id.empty() || (voice && models_.get(asset_));
     }
     std::optional<SpeechAudio> synthesize(const std::wstring& text, double rate) override {
+        const auto* tts = models_.get(asset_);
+        if (!tts) tts = models_.get(-1), speaker_ = 0;
+        if (!tts) return std::nullopt;
+        const double pitch = std::clamp(tune_.pitch, 0.5, 1.5);
         const auto utf8 = QString::fromStdWString(text).toUtf8();
-        const auto* audio = runtime_.SherpaOnnxOfflineTtsGenerate(tts_, utf8.constData(), 0, float(rate));
+        const auto* audio = runtime_.SherpaOnnxOfflineTtsGenerate(tts, utf8.constData(), speaker_,
+            float(std::clamp(rate * tune_.rate / pitch, 0.4, 3.0)));
         if (!audio) return std::nullopt;
         SpeechAudio out;
         if (audio->n > 0 && audio->sample_rate > 0) {
             WAVEFORMATEX format{};
             format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
             format.nChannels = 1;
-            format.nSamplesPerSec = DWORD(audio->sample_rate);
+            format.nSamplesPerSec = DWORD(std::lround(audio->sample_rate * pitch));
             format.wBitsPerSample = 32;
             format.nBlockAlign = 4;
             format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
@@ -89,7 +151,9 @@ public:
     }
 private:
     const Runtime& runtime_;
-    const SherpaOnnxOfflineTts* tts_;
+    PiperModels& models_;
+    VoiceTune tune_;
+    int asset_ = -1, speaker_ = 0;
 };
 
 int fail(const char* reason, unsigned long code = 0) {
@@ -115,38 +179,27 @@ int runWorker() {
     if (!runtime.load(runtimeDir.filePath(QStringLiteral("sherpa-onnx-c-api.dll"))))
         return fail("runtime-load", GetLastError());
 
-    const QDir voiceDir(ModelAssets::path(folder, bundle[1]));
-    const auto& files = bundle[1].members;
-    const auto model = voiceDir.filePath(QString::fromLatin1(files[0].name)).toUtf8();
-    const auto tokens = voiceDir.filePath(QString::fromLatin1(files[1].name)).toUtf8();
-    const auto dataDir = voiceDir.filePath(QStringLiteral("espeak-ng-data")).toUtf8();
-    SherpaOnnxOfflineTtsConfig ttsConfig{};
-    ttsConfig.model.vits.model = model.constData();
-    ttsConfig.model.vits.tokens = tokens.constData();
-    ttsConfig.model.vits.data_dir = dataDir.constData();
-    ttsConfig.model.num_threads = threads;
-    ttsConfig.model.provider = "cpu";
-    ttsConfig.max_num_sentences = 1;
-    const SherpaOnnxOfflineTts* tts = runtime.SherpaOnnxCreateOfflineTts(&ttsConfig);
-    if (!tts) return fail("model-load");
+    PiperModels models(runtime, folder, threads);
+    if (!models.get(-1)) return fail("model-load");
 
     int code = 0;
     {
-        SpeechVoice voice([&runtime, tts] { return std::make_unique<PiperSynth>(runtime, tts); },
+        SpeechVoice voice([&runtime, &models] { return std::make_unique<PiperSynth>(runtime, models); },
                           [](bool speaking) { writeLine({{"speaking", speaking}}); });
         voice.setLanguage(L"fr");
         writeLine({{"ready", true}});
         while (std::getline(std::cin, line)) {
             const auto message = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
             if (message.contains(QStringLiteral("speak")))
-                voice.speak(message.value(QStringLiteral("speak")).toString().toStdWString());
+                voice.speak(message.value(QStringLiteral("speak")).toString().toStdWString(),
+                            message.value(QStringLiteral("voice")).toString().left(200).toStdWString(),
+                            message.value(QStringLiteral("interrupt")).toBool());
             else if (message.contains(QStringLiteral("cancel")))
                 voice.cancel();
             else if (message.contains(QStringLiteral("volume")))
                 voice.setVolume(float(message.value(QStringLiteral("volume")).toDouble(1.0)));
         }
-    } // joins the voice thread before the model goes away
-    runtime.SherpaOnnxDestroyOfflineTts(tts);
+    } // joins the voice threads before the models go away
     return code;
 }
 

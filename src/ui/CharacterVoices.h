@@ -29,7 +29,7 @@ class VoiceListModel final : public QAbstractListModel {
     Q_OBJECT
 public:
     enum Role { Label = Qt::UserRole + 1, Name, Named, Samples, WindowsVoice, ElevenVoice, HasClip, Seconds, Current, Playing, LastLine,
-                Gender, GenderSet, Pitch, Rate, Stability, Style };
+                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice };
     explicit VoiceListModel(const CharacterVoices& owner) : owner_(owner) {}
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -65,6 +65,8 @@ class CharacterVoices final : public QObject {
     Q_PROPERTY(QVariantList windowsVoices READ windowsVoices NOTIFY changed)
     Q_PROPERTY(bool elevenKeySaved READ elevenKeySaved NOTIFY changed)
     Q_PROPERTY(QVariantList elevenVoices READ elevenVoices NOTIFY changed)
+    // [{id, label, gender, languages}]: the installed Piper voices ("" = default first).
+    Q_PROPERTY(QVariantList piperVoices READ piperVoices NOTIFY changed)
     Q_PROPERTY(QString elevenDefaultVoice READ elevenDefaultVoice WRITE setElevenDefaultVoice NOTIFY changed)
     Q_PROPERTY(QString elevenStatus READ elevenStatus NOTIFY changed)
     // New characters get a voice of their gender that no other character uses yet
@@ -106,6 +108,10 @@ public:
     Q_INVOKABLE void clearUnnamed();
     Q_INVOKABLE void setWindowsVoice(int row, const QString& id);
     Q_INVOKABLE void setElevenVoice(int row, const QString& id);
+    Q_INVOKABLE void setPiperVoice(int row, const QString& id);
+    QVariantList piperVoices() const { return piperVoices_; }
+    // Which Piper voices can be used: the base one, and the extra ones once downloaded.
+    void setPiperVoices(bool baseInstalled, bool extrasInstalled);
     // 0 = guess it, 1 = man, 2 = woman.
     Q_INVOKABLE void setGender(int row, int gender);
     // Tunes a character's voice (see VoiceTune; stability/style below 0 = the voice's own).
@@ -146,11 +152,13 @@ public:
     // Voice keys of the voice with this name; empty = default voice.
     QString windowsVoiceNamed(const QString& name) const;
     QString elevenVoiceNamed(const QString& name) const;
+    QString piperVoiceNamed(const QString& name) const;
     // From the recognizer: one final line's fingerprint and audio (16 kHz mono).
     void addLine(qint64 beginUs, qint64 endUs, std::vector<float> embedding, const std::vector<float>& clip);
     // Voice keys for a line that ended at endUs (-1: the latest line). Empty = default voice.
     QString windowsVoiceFor(qint64 endUs) const;
     QString elevenVoiceFor(qint64 endUs) const;
+    QString piperVoiceFor(qint64 endUs) const;
     void clearLines();
 
 signals:
@@ -160,7 +168,7 @@ signals:
     // The ElevenLabs key or default voice changed: the voice engine must be rebuilt.
     void elevenChanged();
     // Read this line with these voice keys (play button of a subtitle voice).
-    void previewRequested(const QString& text, const QString& windowsVoice, const QString& elevenVoice);
+    void previewRequested(const QString& text, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice);
 
 private:
     friend class VoiceListModel;
@@ -170,7 +178,7 @@ private:
         int number = 0;               // "Voice N" while unnamed
         std::vector<float> embedding; // unit length, running mean of the samples
         int samples = 0;
-        QString windowsVoice, elevenVoice;
+        QString windowsVoice, elevenVoice, piperVoice;
         std::vector<int16_t> clip;    // latest usable line, 16 kHz mono, memory only
         QString lastLine;             // latest subtitle line, memory only
         uint64_t lastHeard = 0;
@@ -203,6 +211,8 @@ private:
     // The keys handed to the speech engines: voice id plus the character's tuning.
     QString windowsKey(const Voice& voice) const;
     QString elevenKey(const Voice& voice) const;
+    QString piperKey(const Voice& voice) const;
+    QString pickPiperVoice(int gender, int forId, double pitch) const;
     QString pickElevenVoice(int gender, int forId) const;
 
     const QString file_;
@@ -211,9 +221,10 @@ private:
     VoiceListModel model_{*this};
     std::vector<Voice> voices_;
     std::deque<Line> lines_;
-    QVariantList windowsVoices_, elevenVoices_;
+    QVariantList windowsVoices_, elevenVoices_, piperVoices_;
     struct WindowsChoice { QString id; int gender = 0; };
     std::vector<WindowsChoice> windowsChoices_; // installed voices of the language
+    std::vector<WindowsChoice> piperChoices_;   // installed Piper voices
     QString windowsDefault_;                    // the language's default voice id
     QString language_;                          // target language (sample sentences)
     bool autoVoices_ = true;

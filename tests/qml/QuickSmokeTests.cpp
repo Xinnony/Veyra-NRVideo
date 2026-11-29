@@ -117,6 +117,12 @@ QtObject {
         property bool voiceEnabled: false
         property bool voiceOnly: false
         property bool readNames: false
+        property bool voiceInterrupt: false
+        property bool piperVoicesInstalled: false
+        property bool piperVoicesDownloading: false
+        property real piperVoicesProgress: 0
+        property real piperVoicesBytes: 64856772
+        property string piperVoicesStatus: ""
         property int voiceEngine: 0
         property string voiceName: ""
         property int voiceVolume: 100
@@ -148,8 +154,8 @@ QtObject {
             property int played: -1
             property string renamed: ""
             property ListModel voices: ListModel {
-                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0 }
-                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0 }
+                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0; piperVoice: "" }
+                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0; piperVoice: "" }
             }
             function playVoice(row) { played = row }
             function renameVoice(row, value) { renamed = value }
@@ -158,6 +164,8 @@ QtObject {
             function setWindowsVoice(row, id) {}
             function setGender(row, g) {}
             function setTune(row, p, r, s, st) {}
+            function setPiperVoice(row, id) {}
+            property var piperVoices: [{id: "", label: ""}, {id: "siwis", label: "Siwis", gender: 2, languages: ["fr"]}]
             function previewVoice(row) {}
             property bool autoVoices: true
             function setElevenVoice(row, id) {}

@@ -12,7 +12,8 @@
 namespace veyra::ui {
 
 PiperVoice::PiperVoice(const QString& dataDirectory, QObject* parent)
-    : QObject(parent), root_(asr::root(dataDirectory)), assets_(root_, asr::piperAssets()) {
+    : QObject(parent), root_(asr::root(dataDirectory)), assets_(root_, asr::piperAssets()),
+      extras_(root_, asr::piperVoiceAssets()) {
     process_.setStandardErrorFile(QProcess::nullDevice());
     process_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags |= CREATE_NO_WINDOW;
@@ -21,6 +22,14 @@ PiperVoice::PiperVoice(const QString& dataDirectory, QObject* parent)
         if (!assets_.downloading() && assets_.installed()) {
             failed_ = false;
             if (active_ && process_.state() == QProcess::NotRunning) start();
+        }
+        emit changed();
+    });
+    // New voices are found by a fresh worker (it checks the files of a voice once).
+    connect(&extras_, &ModelAssets::changed, this, [this] {
+        if (!extras_.downloading() && extras_.installed() && process_.state() != QProcess::NotRunning) {
+            stop();
+            if (active_) start();
         }
         emit changed();
     });
@@ -66,6 +75,11 @@ QString PiperVoice::status() const {
 
 void PiperVoice::download() {
     if (process_.state() == QProcess::NotRunning) assets_.download();
+}
+
+void PiperVoice::downloadVoices() {
+    // The extra voices use the base voice's phoneme data: it comes first.
+    if (assets_.installed()) extras_.download();
 }
 
 void PiperVoice::setActive(bool active) {
@@ -126,7 +140,12 @@ void PiperVoice::readOutput() {
 
 // Lines sent before the worker is ready wait in the pipe; the worker reads them
 // once the model is loaded, and its age limit drops any that went stale.
-void PiperVoice::speak(const QString& line) { send({{"speak", line}}); }
+void PiperVoice::speak(const QString& line, const QString& voice, bool interrupt) {
+    QJsonObject message{{"speak", line}};
+    if (!voice.isEmpty()) message.insert(QStringLiteral("voice"), voice);
+    if (interrupt) message.insert(QStringLiteral("interrupt"), true);
+    send(message);
+}
 void PiperVoice::cancel() { send({{"cancel", true}}); }
 void PiperVoice::setVolume(float volume) {
     volume_ = volume;

@@ -208,6 +208,7 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     voiceEnabled_ = settings_.value(QStringLiteral("voice"), false).toBool();
     voiceOnly_ = settings_.value(QStringLiteral("voiceOnly"), false).toBool();
     readNames_ = settings_.value(QStringLiteral("readNames"), false).toBool();
+    voiceInterrupt_ = settings_.value(QStringLiteral("voiceInterrupt"), false).toBool();
     voiceVolume_ = std::clamp(settings_.value(QStringLiteral("voiceVolume"), 100).toInt(), 0, 100);
     voiceDuck_ = std::clamp(settings_.value(QStringLiteral("voiceDuck"), 35).toInt(), 0, 100);
     voiceEngine_ = std::clamp(settings_.value(QStringLiteral("voiceEngine"), int(WindowsVoice)).toInt(),
@@ -235,13 +236,15 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
         characters_.addLine(beginUs, endUs, embedding, clip);
     });
     connect(&characters_, &CharacterVoices::previewRequested, this,
-            [this](const QString& text, const QString& windowsVoice, const QString& elevenVoice) {
-        speakWith(text, windowsVoice, elevenVoice, true);
+            [this](const QString& text, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice) {
+        speakWith(text, windowsVoice, elevenVoice, piperVoice, true);
     });
     connect(&piper_, &PiperVoice::changed, this, [this] {
+        characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled());
         updateVoiceEngine();
         emit changed();
     });
+    characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled());
     updateVoiceName();
     duckTimer_.setInterval(20);
     connect(&duckTimer_, &QTimer::timeout, this, &LiveTranslation::stepDuck);
@@ -620,6 +623,13 @@ void LiveTranslation::setVoiceOnly(bool value) {
     emit changed();
 }
 
+void LiveTranslation::setVoiceInterrupt(bool value) {
+    if (voiceInterrupt_ == value) return;
+    voiceInterrupt_ = value;
+    settings_.setValue(QStringLiteral("voiceInterrupt"), value);
+    emit changed();
+}
+
 void LiveTranslation::setReadNames(bool value) {
     if (readNames_ == value) return;
     readNames_ = value;
@@ -786,17 +796,18 @@ void LiveTranslation::speakLine(const QString& line, qint64 endUs) {
     if (!voiceEnabled_ || !enabled_ || line.trimmed().isEmpty()) return;
     const auto text = line.trimmed();
     if (useElevenLabs()) eleven_->speak(text.toStdWString(), characters_.elevenVoiceFor(endUs).toStdWString());
-    else if (usePiper()) piper_.speak(text);
+    else if (usePiper()) piper_.speak(text, characters_.piperVoiceFor(endUs));
     else voice_->speak(text.toStdWString(), characters_.windowsVoiceFor(endUs).toStdWString());
 }
 
-void LiveTranslation::speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice, bool preview) {
+void LiveTranslation::speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice,
+                                const QString& piperVoice, bool preview, bool interrupt) {
     const auto text = line.trimmed();
     if (text.isEmpty() || (!preview && (!voiceEnabled_ || !enabled_))) return;
-    if (useElevenLabs()) eleven_->speak(text.toStdWString(), elevenVoice.toStdWString());
+    if (useElevenLabs()) eleven_->speak(text.toStdWString(), elevenVoice.toStdWString(), interrupt);
     // Piper runs only while translation reads aloud; a preview otherwise uses Windows.
-    else if (usePiper() && voiceEnabled_ && enabled_) piper_.speak(text);
-    else voice_->speak(text.toStdWString(), windowsVoice.toStdWString());
+    else if (usePiper() && voiceEnabled_ && enabled_) piper_.speak(text, piperVoice, interrupt);
+    else voice_->speak(text.toStdWString(), windowsVoice.toStdWString(), interrupt);
 }
 
 void LiveTranslation::readScreenLine(const QString& text) {
@@ -817,6 +828,9 @@ void LiveTranslation::readScreenLine(const QString& text) {
     }
     screenSpoken_ = letters;
     bool spoke = false;
+    // A new line on screen may cut what is still being said (option); the
+    // later parts of the same line queue behind its first part.
+    bool interrupt = voiceInterrupt_ && cut == 0;
     for (const auto& part : characters_.splitKnownSpeakers(simple)) {
         if (part.to <= cut) continue;
         const bool fresh = part.textFrom >= cut;
@@ -826,7 +840,8 @@ void LiveTranslation::readScreenLine(const QString& text) {
         if (!part.speaker.isEmpty()) characters_.heardName(part.speaker, part.text, fresh ? QString{} : said);
         // The name is read once, where the character's line starts.
         if (readNames_ && fresh && !part.speaker.isEmpty()) said = part.speaker + QStringLiteral(", ") + said;
-        speakWith(said, characters_.windowsVoiceNamed(part.speaker), characters_.elevenVoiceNamed(part.speaker));
+        speakWith(said, characters_.windowsVoiceNamed(part.speaker), characters_.elevenVoiceNamed(part.speaker),
+                  characters_.piperVoiceNamed(part.speaker), false, std::exchange(interrupt, false));
         spoke = true;
     }
     if (spoke) setStatus(tr("正在朗读游戏字幕"));

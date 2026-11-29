@@ -73,6 +73,14 @@ class LiveTranslation final : public QObject {
     Q_PROPERTY(double piperProgress READ piperProgress NOTIFY changed)
     Q_PROPERTY(qint64 piperBytes READ piperBytes NOTIFY changed)
     Q_PROPERTY(QString piperStatus READ piperStatus NOTIFY changed)
+    // The extra Piper voices (Jessica, Pierre, Gilles, Tom), one optional download.
+    Q_PROPERTY(bool piperVoicesInstalled READ piperVoicesInstalled NOTIFY changed)
+    Q_PROPERTY(bool piperVoicesDownloading READ piperVoicesDownloading NOTIFY changed)
+    Q_PROPERTY(double piperVoicesProgress READ piperVoicesProgress NOTIFY changed)
+    Q_PROPERTY(qint64 piperVoicesBytes READ piperVoicesBytes NOTIFY changed)
+    Q_PROPERTY(QString piperVoicesStatus READ piperVoicesStatus NOTIFY changed)
+    // A new subtitle line cuts what the voice is still saying (screen text only).
+    Q_PROPERTY(bool voiceInterrupt READ voiceInterrupt WRITE setVoiceInterrupt NOTIFY changed)
     // Per-character voices (speaker recognition, character list, ElevenLabs key).
     Q_PROPERTY(QObject* characters READ characterVoices CONSTANT)
     Q_PROPERTY(QString apiBase READ apiBase WRITE setApiBase NOTIFY changed)
@@ -139,6 +147,13 @@ public:
     double piperProgress() const { return piper_.progress(); }
     qint64 piperBytes() const { return piper_.downloadBytes(); }
     QString piperStatus() const { return piper_.status(); }
+    bool piperVoicesInstalled() const { return piper_.voicesInstalled(); }
+    bool piperVoicesDownloading() const { return piper_.voicesDownloading(); }
+    double piperVoicesProgress() const { return piper_.voicesProgress(); }
+    qint64 piperVoicesBytes() const { return piper_.voicesBytes(); }
+    QString piperVoicesStatus() const { return piper_.voicesStatus(); }
+    bool voiceInterrupt() const { return voiceInterrupt_; }
+    void setVoiceInterrupt(bool value);
     QString apiBase() const { return apiBase_; }
     QString apiModel() const { return apiModel_; }
     QString status() const;
@@ -178,6 +193,8 @@ public:
     void setVoiceEngine(int value);
     Q_INVOKABLE void downloadPiper() { piper_.download(); }
     Q_INVOKABLE void cancelPiperDownload() { piper_.cancelDownload(); }
+    Q_INVOKABLE void downloadPiperVoices() { piper_.downloadVoices(); }
+    Q_INVOKABLE void cancelPiperVoicesDownload() { piper_.cancelVoicesDownload(); }
     void setApiBase(QString value);
     void setApiModel(QString value);
     Q_INVOKABLE void setApiKey(const QString& value);
@@ -250,7 +267,8 @@ private:
     // endUs: playout time the spoken line ended (picks the character voice), -1 if unknown.
     void speakLine(const QString& line, qint64 endUs = -1);
     // One line with these voice keys (empty = default voice).
-    void speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice, bool preview = false);
+    void speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice,
+                   bool preview = false, bool interrupt = false);
     // Voice-only mode: reads a new on-screen line, split by speaker.
     void readScreenLine(const QString& text);
     bool useElevenLabs() const;
@@ -312,7 +330,7 @@ private:
     QString draftSource_, draftWanted_, draftTranslated_, draftShownFor_;
     qint64 nextDraftAt_ = 0;
     bool translateDraft_ = true;
-    bool voiceOnly_ = false, readNames_ = false;
+    bool voiceOnly_ = false, readNames_ = false, voiceInterrupt_ = false;
     QString screenSpoken_; // voice-only: the last line read, letters only
     qint64 speechSwapAt_ = 0, speechBurstSwapAt_ = 0, speechHideAt_ = 0, draftHideAt_ = 0;
     QStringList context_;
