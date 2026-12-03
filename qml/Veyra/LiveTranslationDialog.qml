@@ -850,6 +850,50 @@ DialogLayer {
                 }
             }
             VRow {
+                objectName: "live-translation-auto-clone"
+                visible: (root.useVeyraAudio || root.voiceOnly) && root.elevenEngine && root.chars !== null && root.chars.enabled
+                label: qsTr("自动克隆角色声音（ElevenLabs）")
+                hintBelow: true
+                hint: qsTr("先用随机语音朗读；已命名的角色听到足够的对白后，把这些录音上传到 ElevenLabs 克隆其原声，之后用克隆的声音朗读。字幕模式下，带“名字：”的字幕显示期间会在后台录下 Veyra 播放的声音，无需切换到音频识别。录音会离开本机，只上传一次，不保存到磁盘。需要支持声音克隆的 ElevenLabs 套餐，并且只应克隆你有权使用的声音。")
+                VSwitch {
+                    checked: root.chars ? root.chars.autoClone : false
+                    onToggled: value => { root.chars.autoClone = value }
+                }
+            }
+            VRow {
+                visible: (root.useVeyraAudio || root.voiceOnly) && root.elevenEngine && root.chars !== null && root.chars.enabled
+                    && root.chars.autoClone
+                label: qsTr("克隆前需要的对白")
+                hintBelow: true
+                hint: qsTr("%1 句").arg(root.chars ? root.chars.cloneAfter : 20)
+                VSlider {
+                    implicitWidth: 170
+                    from: 5; to: 100
+                    valueFromModel: true
+                    value: root.chars ? root.chars.cloneAfter : 20
+                    onMoved: value => { root.chars.cloneAfter = Math.round(value) }
+                }
+            }
+            VRow {
+                objectName: "live-translation-clone-seconds"
+                visible: (root.useVeyraAudio || root.voiceOnly) && root.elevenEngine && root.chars !== null
+                    && root.chars.enabled && root.chars.autoClone
+                label: qsTr("克隆前需要的录音时长")
+                hintBelow: true
+                hint: qsTr("%1 分 %2 秒。录音越多（尤其是干净的对白），克隆越像原声；1–2 分钟通常就够了，每个角色最多保留 %3 分钟。")
+                    .arg(Math.floor((root.chars ? root.chars.cloneSeconds : 120) / 60))
+                    .arg(((root.chars ? root.chars.cloneSeconds : 120) % 60 < 10 ? "0" : "") + (root.chars ? root.chars.cloneSeconds : 120) % 60)
+                    .arg(root.chars ? Math.round(root.chars.maxCloneSeconds / 60) : 5)
+                VSlider {
+                    implicitWidth: 170
+                    from: 30; to: root.chars ? root.chars.maxCloneSeconds : 300
+                    stepSize: 10
+                    valueFromModel: true
+                    value: root.chars ? root.chars.cloneSeconds : 120
+                    onMoved: value => { root.chars.cloneSeconds = Math.round(value / 10) * 10 }
+                }
+            }
+            VRow {
                 visible: root.useVeyraAudio && root.chars && root.chars.enabled
                 label: root.chars && root.chars.modelInstalled ? qsTr("声纹模型已就绪") : qsTr("声纹模型按需下载")
                 hintBelow: true
@@ -956,6 +1000,9 @@ DialogLayer {
                     required property real rate
                     required property real stability
                     required property real style
+                    required property int cloneState
+                    required property int cloneClips
+                    required property real cloneSeconds
                     readonly property bool canPlay: hasClip || lastLine.length > 0
                     readonly property bool tuned: Math.abs(pitch - 1) > 0.004 || Math.abs(rate - 1) > 0.004
                         || stability >= 0 || style >= 0
@@ -1002,6 +1049,14 @@ DialogLayer {
                                            : voiceRow.lastLine.length > 0 ? " · « " + (voiceRow.lastLine.length > 48
                                                 ? voiceRow.lastLine.slice(0, 47) + "…" : voiceRow.lastLine) + " »"
                                            : voiceRow.named ? qsTr(" · 再次说话后可试听") : "")
+                                        + (!root.elevenEngine ? ""
+                                           : voiceRow.cloneState === 2 ? qsTr(" · 正在克隆…")
+                                           : voiceRow.cloneState === 3 ? qsTr(" · 已克隆原声")
+                                           : voiceRow.cloneState === 5 ? qsTr(" · 已克隆，正在收集新录音 %1 / %2 秒")
+                                                .arg(Math.round(voiceRow.cloneSeconds)).arg(root.chars.cloneSeconds)
+                                           : voiceRow.cloneState === 4 ? qsTr(" · 克隆失败")
+                                           : voiceRow.cloneState === 1 ? qsTr(" · 克隆录音 %1 句 / %2 秒")
+                                                .arg(voiceRow.cloneClips).arg(Math.round(voiceRow.cloneSeconds)) : "")
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     color: voiceRow.current ? Theme.t2 : Theme.t3
@@ -1054,6 +1109,39 @@ DialogLayer {
                                 iconName: "sliders"
                                 tip: qsTr("调整这个语音")
                                 onClicked: voiceRow.tuneOpen = !voiceRow.tuneOpen
+                            }
+                            VButton {
+                                objectName: "live-translation-voice-clone-" + voiceRow.index
+                                visible: root.elevenEngine && voiceRow.named && voiceRow.cloneState !== 3
+                                    && (voiceRow.cloneState === 2 || voiceRow.cloneSeconds >= 10)
+                                icon: true
+                                ghost: true
+                                iconName: "wand"
+                                enabled: voiceRow.cloneState !== 2
+                                opacity: enabled ? 1 : 0.4
+                                tip: qsTr("现在用已听到的 %1 秒录音克隆这个角色的声音（上传到 ElevenLabs）")
+                                        .arg(Math.round(voiceRow.cloneSeconds))
+                                onClicked: root.chars.cloneVoice(voiceRow.index)
+                            }
+                            VButton {
+                                objectName: "live-translation-voice-reclone-" + voiceRow.index
+                                visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
+                                icon: true
+                                ghost: voiceRow.cloneState !== 5
+                                iconName: "refresh"
+                                tip: voiceRow.cloneState === 5
+                                    ? qsTr("取消重新克隆（继续使用现在的克隆声音）")
+                                    : qsTr("用更多录音重新克隆：收集 %1 秒新录音后替换现在的克隆声音").arg(root.chars.cloneSeconds)
+                                onClicked: root.chars.recloneVoice(voiceRow.index)
+                            }
+                            VButton {
+                                objectName: "live-translation-voice-unclone-" + voiceRow.index
+                                visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
+                                icon: true
+                                ghost: true
+                                iconName: "unlink"
+                                tip: qsTr("删除克隆的声音（同时从 ElevenLabs 账户删除）")
+                                onClicked: root.chars.forgetClone(voiceRow.index)
                             }
                             VButton {
                                 icon: true

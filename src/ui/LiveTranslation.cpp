@@ -480,6 +480,7 @@ void LiveTranslation::setEnabled(bool value) {
         timer_.start();
     } else {
         timer_.stop();
+        updateCloneRecorder();
         if (reader_.state() != QProcess::NotRunning) reader_.kill();
         stopLocal();
         summarize(clock_.elapsed());
@@ -849,11 +850,24 @@ void LiveTranslation::readScreenLine(const QString& text) {
             if (simple[i].isLetterOrNumber()) { ++seen; cut = i + 1; }
     }
     screenSpoken_ = letters;
+    const auto parts = characters_.splitKnownSpeakers(simple);
+    if (cut == 0) {
+        // A new line: the previous one ended now. Its audio belongs to its
+        // speaker when one character said all of it.
+        finishCloneLine();
+        if (cloneRecorder_.active() && parts.size() == 1 && !parts.front().speaker.isEmpty()) {
+            cloneSpeaker_ = parts.front().speaker;
+            // The line was on screen a little before the text reader saw it.
+            cloneStartUs_ = VoiceRecorder::nowUs() - 500000;
+        }
+    } else if (parts.size() != 1) {
+        cloneSpeaker_.clear(); // a second speaker joined the line
+    }
     bool spoke = false;
     // A new line on screen may cut what is still being said (option); the
     // later parts of the same line queue behind its first part.
     bool interrupt = voiceInterrupt_ && cut == 0;
-    for (const auto& part : characters_.splitKnownSpeakers(simple)) {
+    for (const auto& part : parts) {
         if (part.to <= cut) continue;
         const bool fresh = part.textFrom >= cut;
         auto said = fresh ? part.text : simple.mid(cut, part.to - cut).trimmed();
@@ -867,6 +881,21 @@ void LiveTranslation::readScreenLine(const QString& text) {
         spoke = true;
     }
     if (spoke) setStatus(tr("正在朗读游戏字幕"));
+}
+
+void LiveTranslation::updateCloneRecorder() {
+    // Audio recognition gives the characters their clips itself; subtitle mode
+    // needs this recorder, and only while cloning can still happen.
+    const bool wanted = enabled_ && voiceOnlyActive() && characters_.wantsCloneAudio();
+    if (wanted == cloneRecorder_.active()) return;
+    cloneRecorder_.setActive(wanted);
+    if (!wanted) cloneSpeaker_.clear();
+}
+
+void LiveTranslation::finishCloneLine() {
+    const auto speaker = std::exchange(cloneSpeaker_, QString{});
+    if (speaker.isEmpty() || !cloneRecorder_.active()) return;
+    characters_.heardClip(speaker, cloneRecorder_.clip(cloneStartUs_, VoiceRecorder::nowUs()));
 }
 
 void LiveTranslation::setVoiceSpeaking(bool speaking) {
@@ -979,6 +1008,7 @@ void LiveTranslation::acceptScreenLine(const QString& text) {
     if (text == screenCurrent_) return;
     if (voiceOnlyActive()) {
         screenCurrent_ = text;
+        if (text.isEmpty()) finishCloneLine(); // the subtitle went away: the line is over
         readScreenLine(text);
         return;
     }
@@ -1246,6 +1276,7 @@ void LiveTranslation::resetCaption() {
     context_.clear();
     screenCurrent_.clear();
     screenSpoken_.clear();
+    cloneSpeaker_.clear();
     screenSequence_ = screenRequested_ = 0;
     screenRetries_ = 0;
     screenRetryAt_ = 0;
@@ -1274,6 +1305,7 @@ void LiveTranslation::cancelRequest() {
 void LiveTranslation::tick() {
     const auto now = clock_.elapsed();
     if (now - lastSummaryAt_ >= 10000) summarize(now);
+    updateCloneRecorder();
     if (recognitionSource_ == WindowsCaptions && !readerStarted_ && reader_.state() == QProcess::NotRunning) {
         readerStarted_ = true;
         reader_.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--read-live-captions")});

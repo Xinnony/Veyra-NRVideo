@@ -7,6 +7,7 @@
 #include "LiveSentences.h"
 #include "PiperVoice.h"
 #include "SpeechVoice.h"
+#include "VoiceRecorder.h"
 #include <QCache>
 #include <QElapsedTimer>
 #include <QQueue>
@@ -298,6 +299,10 @@ private:
                    bool preview = false, bool interrupt = false);
     // Voice-only mode: reads a new on-screen line, split by speaker.
     void readScreenLine(const QString& text);
+    // Voice cloning in subtitle mode: records in the background while it is on,
+    // and gives the audio of a "Name:" line to that character when it ends.
+    void updateCloneRecorder();
+    void finishCloneLine();
     bool useElevenLabs() const;
     void rebuildElevenLabs();
     void setVoiceSpeaking(bool speaking);
@@ -360,6 +365,9 @@ private:
     bool translateDraft_ = true;
     bool voiceOnly_ = false, readNames_ = false, voiceInterrupt_ = false, voicesWarm_ = false;
     QString screenSpoken_; // voice-only: the last line read, letters only
+    VoiceRecorder cloneRecorder_;
+    QString cloneSpeaker_;   // the one character of the line on screen ("" = none or several)
+    qint64 cloneStartUs_ = 0;
     qint64 speechSwapAt_ = 0, speechBurstSwapAt_ = 0, speechHideAt_ = 0, draftHideAt_ = 0;
     QStringList context_;
     QCache<QString, QString> cache_{200};

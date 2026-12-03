@@ -1552,6 +1552,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/SpeakerGender.cpp src/ui/SpeakerGender.h
     src/ui/ElevenLabsVoice.cpp src/ui/ElevenLabsVoice.h
     src/ui/AsrAudioTap.cpp src/ui/AsrAudioTap.h
+    src/ui/VoiceRecorder.cpp src/ui/VoiceRecorder.h
     src/ui/AsrModels.cpp src/ui/AsrModels.h
     src/ui/AsrWorker.cpp src/ui/AsrWorker.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h

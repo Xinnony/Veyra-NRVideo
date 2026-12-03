@@ -7,6 +7,11 @@
 // its own Windows or ElevenLabs voice. Named voices stay in the user's data
 // folder (live-characters.json, fingerprints only, never audio); nothing leaves
 // the PC except, with ElevenLabs, the translated text of the line being spoken.
+// One exception, chosen by the user: cloning a character's voice on ElevenLabs
+// (button, or automatically once enough lines were heard) uploads that
+// character's recent clips once; they stay in memory only, never on disk.
+// The clips come from audio recognition, or in subtitle mode from the
+// programme audio heard while the character's "Name:" line was on screen.
 #include "AsrModels.h"
 
 #include <QAbstractListModel>
@@ -29,7 +34,7 @@ class VoiceListModel final : public QAbstractListModel {
     Q_OBJECT
 public:
     enum Role { Label = Qt::UserRole + 1, Name, Named, Samples, WindowsVoice, ElevenVoice, HasClip, Seconds, Current, Playing, LastLine,
-                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice };
+                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice, CloneState, CloneClips, CloneSeconds };
     explicit VoiceListModel(const CharacterVoices& owner) : owner_(owner) {}
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -72,6 +77,14 @@ class CharacterVoices final : public QObject {
     // New characters get a voice of their gender that no other character uses yet
     // (Windows: also the same voice lower or higher). A voice picked by hand stays.
     Q_PROPERTY(bool autoVoices READ autoVoices WRITE setAutoVoices NOTIFY changed)
+    // ElevenLabs voice cloning: a named character heard in cloneAfter usable lines
+    // and cloneSeconds of audio gets its own cloned voice. Off by default: it
+    // uploads the character's clips (audio recognition, or subtitle mode's recorder).
+    Q_PROPERTY(bool autoClone READ autoClone WRITE setAutoClone NOTIFY changed)
+    Q_PROPERTY(int cloneAfter READ cloneAfter WRITE setCloneAfter NOTIFY changed)
+    Q_PROPERTY(int cloneSeconds READ cloneSeconds WRITE setCloneSeconds NOTIFY changed)
+    // Most audio kept per character for a clone (seconds).
+    Q_PROPERTY(int maxCloneSeconds READ maxCloneSeconds CONSTANT)
 public:
     CharacterVoices(const QString& dataDirectory, QObject* parent = nullptr);
     ~CharacterVoices() override;
@@ -122,6 +135,29 @@ public:
     Q_INVOKABLE void previewVoiceAs(int row, const QString& voiceId);
     bool autoVoices() const { return autoVoices_; }
     void setAutoVoices(bool value);
+    // Clone states of a row (CloneState role).
+    // CloneRecollecting: cloned, and gathering audio for a better clone.
+    enum CloneStatus { CloneNone = 0, CloneCollecting, CloneUploading, CloneDone, CloneFailed, CloneRecollecting };
+    bool autoClone() const { return autoClone_; }
+    void setAutoClone(bool value);
+    int cloneAfter() const { return cloneAfter_; }
+    void setCloneAfter(int value);
+    int cloneSeconds() const { return cloneSeconds_; }
+    void setCloneSeconds(int value);
+    static int maxCloneSeconds();
+    // Clones the character's voice now with the clips heard so far (named voices only).
+    Q_INVOKABLE void cloneVoice(int row);
+    // Cloned character: gathers cloneSeconds of audio again and replaces the
+    // clone with a new one made from it (the old one is deleted from the
+    // account once the new one exists). Again on the same row cancels it.
+    Q_INVOKABLE void recloneVoice(int row);
+    // Deletes the cloned voice from the ElevenLabs account and picks a voice again.
+    Q_INVOKABLE void forgetClone(int row);
+    // Subtitle mode: the programme audio while a line of this name was on screen.
+    void heardClip(const QString& name, const std::vector<float>& clip);
+    // Audio is worth keeping: automatic cloning may still clone someone (or one
+    // still to come), or a new clone was asked for.
+    bool wantsCloneAudio() const;
 
     QVariantList windowsVoices() const { return windowsVoices_; }
     void setLanguage(const QString& language);
@@ -189,6 +225,10 @@ private:
         bool autoVoice = true;        // the voices were picked automatically
         int assignedFor = -1;         // the gender they were picked for
         double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0; // VoiceTune
+        QString clonedVoice;          // ElevenLabs voice_id cloned from this character
+        std::deque<std::vector<int16_t>> cloneClips; // recent usable lines, memory only, bounded
+        size_t cloneSamples = 0;      // total samples in cloneClips
+        bool cloning = false, cloneFailed = false, reclone = false;
     };
     struct Line {
         qint64 beginUs = 0, endUs = 0;
@@ -217,6 +257,13 @@ private:
     QString piperKey(const Voice& voice) const;
     QString pickPiperVoice(int gender, int forId, double pitch) const;
     QString pickElevenVoice(int gender, int forId) const;
+    void deleteRemoteVoice(const QString& elevenId);
+    bool isCloneId(const QString& elevenId) const;
+    int cloneStateOf(const Voice& voice) const;
+    void keepCloneClip(Voice& voice, const std::vector<float>& clip);
+    // Starts an automatic clone when the character is ready for one.
+    void maybeClone(Voice& voice);
+    void startClone(Voice& voice);
 
     const QString file_;
     ModelAssets assets_;
@@ -230,7 +277,8 @@ private:
     std::vector<WindowsChoice> piperChoices_;   // installed Piper voices
     QString windowsDefault_;                    // the language's default voice id
     QString language_;                          // target language (sample sentences)
-    bool autoVoices_ = true;
+    bool autoVoices_ = true, autoClone_ = false;
+    int cloneAfter_ = 20, cloneSeconds_ = 120;
     QString lastSpeaker_, elevenDefault_, elevenStatus_;
     std::string elevenKey_;
     double lastScore_ = 0.0;
