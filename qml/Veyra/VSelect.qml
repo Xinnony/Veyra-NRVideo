@@ -8,9 +8,10 @@ Rectangle {
     property string displayValue: value
     readonly property bool compactLabel: displayValue !== value
     readonly property var selectedOption: options.find(o => o.label === value) || ({})
-    readonly property color valueColor: selectedOption.danger === true ? Theme.err
+    readonly property color valueColor: selectedOption.textColor ? selectedOption.textColor
+                                       : selectedOption.danger === true ? Theme.err
                                        : selectedOption.gold === true ? Theme.warn : Theme.t1
-    property var options: []      // [{ id, label, danger?, gold?, tag?, tagKind?, tags? }]
+    property var options: []      // [{ id, label, danger?, gold?, textColor?, tag?, tagKind?, tags? }]
     // .pop h6: the design titles a select's menu with the row label (core.js sel()).
     property string title: ""
     // An icon button on each option, shown on hover ("play": hear it); the menu stays open.
@@ -75,9 +76,11 @@ Rectangle {
         id: menu
         // Default to the enclosing VRow's label, as the design's sel(label, ...) does.
         title: sel.title.length > 0 ? sel.title : K.rowLabel(sel)
-        items: sel.options.map(o => ({ label: o.label, checked: o.label === sel.value, disabled: o.disabled === true, danger: o.danger === true, gold: o.gold === true, note: o.note || "",
+        items: sel.options.map(o => ({ label: o.label, checked: o.label === sel.value, disabled: o.disabled === true, danger: o.danger === true, gold: o.gold === true, textColor: o.textColor || "", note: o.note || "",
                                        tag: o.tag || "", tagKind: o.tagKind || "", tags: o.tags || [], busy: o.busy === true,
-                                       action: sel.optionAction, actionTip: sel.optionActionTip }))
+                                       // An option may override the action ("stop" while it plays) and keep it shown.
+                                       action: o.action || sel.optionAction, actionTip: o.actionTip || sel.optionActionTip,
+                                       actionActive: o.actionActive === true }))
         onPicked: (i, o) => sel.picked(sel.options[i].id)
         onActionTriggered: (i, o) => sel.optionActionTriggered(sel.options[i].id)
         filters: sel.menuFilters

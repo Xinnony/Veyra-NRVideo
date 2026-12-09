@@ -17,6 +17,7 @@
 #include <QAbstractListModel>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 #include <cstdint>
 #include <deque>
@@ -34,7 +35,7 @@ class VoiceListModel final : public QAbstractListModel {
     Q_OBJECT
 public:
     enum Role { Label = Qt::UserRole + 1, Name, Named, Samples, WindowsVoice, ElevenVoice, HasClip, Seconds, Current, Playing, LastLine,
-                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice, CloneState, CloneClips, CloneSeconds };
+                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice, CloneState, CloneClips, CloneSeconds, Gain };
     explicit VoiceListModel(const CharacterVoices& owner) : owner_(owner) {}
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -55,8 +56,12 @@ class CharacterVoices final : public QObject {
     Q_PROPERTY(QString modelStatus READ modelStatus NOTIFY changed)
     // Rows: label, name, named, samples, windowsVoice, elevenVoice, hasClip, seconds, current, playing, lastLine,
     // gender (0 unknown, 1 man, 2 woman: the one in use), genderSet (0 = guessed, else set by the user),
-    // pitch, rate, stability, style (the character's voice tuning, see VoiceTune).
+    // pitch, rate, stability, style, gain (the character's voice tuning, see VoiceTune).
     Q_PROPERTY(QAbstractItemModel* voices READ voices CONSTANT)
+    // The voice being tried: the character's row (-1 = none) and the voice id
+    // ("" = the character's own voice). Play buttons turn into stop buttons.
+    Q_PROPERTY(int previewRow READ previewRow NOTIFY previewChanged)
+    Q_PROPERTY(QString previewVoiceId READ previewVoiceId NOTIFY previewChanged)
     Q_PROPERTY(int voiceCount READ voiceCount NOTIFY voicesChanged)
     Q_PROPERTY(int unnamedCount READ unnamedCount NOTIFY voicesChanged)
     // Last line heard: its voice label ("" = none) and similarity 0..1.
@@ -129,10 +134,18 @@ public:
     Q_INVOKABLE void setGender(int row, int gender);
     // Tunes a character's voice (see VoiceTune; stability/style below 0 = the voice's own).
     Q_INVOKABLE void setTune(int row, double pitch, double rate, double stability, double style);
+    // The character's loudness, 0..5 (500 %); 1 = as synthesized.
+    Q_INVOKABLE void setGain(int row, double gain);
     // Reads the character's last line (or a sample sentence) with its tuned speech voice.
     Q_INVOKABLE void previewVoice(int row);
     // The same with another voice id of the engine in use (trying voices in the list).
     Q_INVOKABLE void previewVoiceAs(int row, const QString& voiceId);
+    // Stops the voice being tried.
+    Q_INVOKABLE void stopPreview();
+    int previewRow() const { return rowOf(previewId_); }
+    QString previewVoiceId() const { return previewVoice_; }
+    // The speech voice started or stopped: a preview ends when its voice stops.
+    void voiceSpeaking(bool speaking);
     bool autoVoices() const { return autoVoices_; }
     void setAutoVoices(bool value);
     // Clone states of a row (CloneState role).
@@ -207,6 +220,9 @@ signals:
     void elevenChanged();
     // Read this line with these voice keys (play button of a subtitle voice).
     void previewRequested(const QString& text, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice);
+    void previewChanged();
+    // Silence the speech voices now (a preview was stopped).
+    void stopSpeechRequested();
 
 private:
     friend class VoiceListModel;
@@ -224,7 +240,7 @@ private:
         double male = 0, female = 0;  // evidence from lines and pitch (the name adds its own)
         bool autoVoice = true;        // the voices were picked automatically
         int assignedFor = -1;         // the gender they were picked for
-        double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0; // VoiceTune
+        double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0, gain = 1.0; // VoiceTune
         QString clonedVoice;          // ElevenLabs voice_id cloned from this character
         std::deque<std::vector<int16_t>> cloneClips; // recent usable lines, memory only, bounded
         size_t cloneSamples = 0;      // total samples in cloneClips
@@ -245,7 +261,8 @@ private:
     void eraseRow(int row);
     void setPlaying(int id);
     int genderOf(const Voice& voice) const;
-    void previewOf(const Voice& voice);
+    void previewOf(const Voice& voice, const QString& voiceId = {});
+    void endPreview();
     // Picks voices for an automatic character when it has none or its gender changed.
     bool assignVoices(Voice& voice);
     void assignAll();
@@ -284,6 +301,10 @@ private:
     double lastScore_ = 0.0;
     int threshold_ = 50;
     int nextId_ = 1, nextNumber_ = 1, currentId_ = -1, playingId_ = -1, pendingPlayId_ = -1;
+    int previewId_ = -1;           // character whose voice is being tried
+    QString previewVoice_;         // the voice tried ("" = its own)
+    bool previewStarted_ = false;  // its audio has started playing
+    QTimer previewGuard_;          // a preview that never plays (synthesis failed) ends anyway
     uint64_t heardCounter_ = 0;
     bool enabled_ = false, lastNew_ = false;
     std::shared_ptr<ClipSlot> clipSlot_;

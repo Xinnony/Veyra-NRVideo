@@ -11,7 +11,7 @@ DialogLayer {
     key: "translation"
     title: qsTr("实时翻译")
     glyph: "type"
-    dialogWidth: 600
+    dialogWidth: 860
     actions: [{ label: qsTr("完成"), primary: true }]
     onActionTriggered: dialogHost.close()
 
@@ -227,7 +227,7 @@ DialogLayer {
     // --- Recognition: where the original text comes from ---------------------
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 0
+        spacing: 10
         Layout.topMargin: 10
         visible: root.page === 0 || !root.supported
         DialogGroup {
@@ -479,7 +479,7 @@ DialogLayer {
     // --- Translation ----------------------------------------------------------
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 0
+        spacing: 10
         Layout.topMargin: 10
         visible: root.page === 1 && root.supported
         DialogNote {
@@ -618,7 +618,7 @@ DialogLayer {
     // --- Reading translations aloud --------------------------------------------
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 0
+        spacing: 10
         Layout.topMargin: 10
         visible: root.page === 2 && root.supported
         DialogGroup {
@@ -750,6 +750,17 @@ DialogLayer {
             }
             VRow {
                 visible: root.supported && root.translation && root.translation.voiceEnabled
+                label: qsTr("统一各语音音量")
+                hintBelow: true
+                hint: qsTr("自动调整每句的音量，让克隆的声音和其他语音一样响。")
+                VSwitch {
+                    objectName: "live-translation-voice-normalize"
+                    checked: root.translation ? root.translation.voiceNormalize : true
+                    onToggled: value => { root.translation.voiceNormalize = value }
+                }
+            }
+            VRow {
+                visible: root.supported && root.translation && root.translation.voiceEnabled
                 label: qsTr("朗读时的节目音量")
                 hintBelow: true
                 hint: qsTr("朗读期间降低游戏或视频的声音，结束后恢复。")
@@ -810,7 +821,7 @@ DialogLayer {
     // --- Characters: one voice per speaker -------------------------------------
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 0
+        spacing: 10
         Layout.topMargin: 10
         visible: root.page === 3 && root.supported
         DialogNote {
@@ -1000,12 +1011,13 @@ DialogLayer {
                     required property real rate
                     required property real stability
                     required property real style
+                    required property real gain
                     required property int cloneState
                     required property int cloneClips
                     required property real cloneSeconds
                     readonly property bool canPlay: hasClip || lastLine.length > 0
                     readonly property bool tuned: Math.abs(pitch - 1) > 0.004 || Math.abs(rate - 1) > 0.004
-                        || stability >= 0 || style >= 0
+                        || stability >= 0 || style >= 0 || Math.abs(gain - 1) > 0.004
                     property bool tuneOpen: false
                     function tune(p, r, s, st) { root.chars.setTune(index, p, r, s, st) }
                     Layout.fillWidth: true
@@ -1018,10 +1030,11 @@ DialogLayer {
                         VButton {
                             objectName: "live-translation-voice-play-" + voiceRow.index
                             icon: true
-                            iconName: voiceRow.playing ? "pause" : "play"
-                            tip: voiceRow.playing ? qsTr("停止")
+                            readonly property bool previewing: root.chars.previewRow === voiceRow.index
+                                && root.chars.previewVoiceId === ""
+                            iconName: voiceRow.playing || previewing ? "stop" : "play"
+                            tip: voiceRow.playing || previewing ? qsTr("停止")
                                 : voiceRow.hasClip ? qsTr("试听这个声音") : qsTr("用选定的语音朗读最近一句")
-                            enabled: voiceRow.canPlay
                             opacity: enabled ? 1 : 0.4
                             onClicked: root.chars.playVoice(voiceRow.index)
                         }
@@ -1065,12 +1078,15 @@ DialogLayer {
                                 }
                             }
                         }
-                        ColumnLayout {
+                        RowLayout {
                             Layout.alignment: Qt.AlignTop
                             spacing: 4
                             VSelect {
                                 implicitWidth: 170
-                                options: root.filteredVoiceChoices
+                                // The voice being tried shows a stop button instead of play.
+                                options: root.chars.previewRow !== voiceRow.index ? root.filteredVoiceChoices
+                                    : root.filteredVoiceChoices.map(o => o.id === root.chars.previewVoiceId
+                                        ? Object.assign({}, o, {action: "stop", actionTip: qsTr("停止"), actionActive: true}) : o)
                                 // The chosen voice keeps its name even when the filter hides it.
                                 value: root.languageLabel(root.allVoiceChoices,
                                     root.elevenEngine ? voiceRow.elevenVoice
@@ -1089,17 +1105,33 @@ DialogLayer {
                                     else root.chars.setWindowsVoice(voiceRow.index, id)
                                 }
                             }
+                            // Symbols only: blue ♂, pink ♀; the automatic guess says so beside its symbol.
                             VSelect {
+                                id: genderSelect
                                 objectName: "live-translation-voice-gender-" + voiceRow.index
-                                implicitWidth: 170
-                                readonly property string guessed: voiceRow.gender === 1 ? qsTr("自动 · 男")
-                                    : voiceRow.gender === 2 ? qsTr("自动 · 女") : qsTr("自动 · 未知")
-                                options: [{id: "0", label: guessed}, {id: "1", label: qsTr("男")}, {id: "2", label: qsTr("女")}]
+                                // Narrow for a symbol; as wide as the text when "Automatic" shows.
+                                implicitWidth: voiceRow.genderSet === 0 ? Math.ceil(autoMetrics.advanceWidth) + 48 : 58
+                                readonly property string autoLabel: qsTr("自动") + (voiceRow.gender === 1 ? " ♂"
+                                    : voiceRow.gender === 2 ? " ♀" : "")
+                                TextMetrics {
+                                    id: autoMetrics
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fsBody
+                                    font.weight: Font.Medium
+                                    text: genderSelect.autoLabel
+                                }
+                                readonly property color maleColor: Theme.light ? "#2563EB" : "#60A5FA"
+                                readonly property color femaleColor: Theme.light ? "#DB2777" : "#F472B6"
+                                options: [{id: "0", label: autoLabel,
+                                           textColor: voiceRow.gender === 1 ? maleColor : voiceRow.gender === 2 ? femaleColor : Theme.t3},
+                                          {id: "1", label: "♂", textColor: maleColor},
+                                          {id: "2", label: "♀", textColor: femaleColor}]
                                 value: options[Math.max(0, Math.min(2, voiceRow.genderSet))].label
                                 onPicked: id => root.chars.setGender(voiceRow.index, Number(id))
                             }
                         }
-                        ColumnLayout {
+                        // Tuning, the clone actions, then delete, on one line.
+                        RowLayout {
                             Layout.alignment: Qt.AlignTop
                             spacing: 4
                             VButton {
@@ -1169,6 +1201,7 @@ DialogLayer {
                             VRow {
                                 visible: !root.elevenEngine
                                 label: qsTr("音调")
+                                tip: qsTr("让声音更低沉或更尖细。Windows 语音只改变音高；本机 Piper 语音会同时改变音色（像放慢或加快录音），同一个语音因此可以听起来像另一个人。")
                                 hint: qsTr("%1%").arg(Math.round(voiceRow.pitch * 100))
                                 VSlider {
                                     implicitWidth: 170
@@ -1180,6 +1213,7 @@ DialogLayer {
                             }
                             VRow {
                                 label: qsTr("语速")
+                                tip: qsTr("朗读速度。台词积压时还会自动稍微加快，以跟上对话。")
                                 hint: qsTr("%1%").arg(Math.round(voiceRow.rate * 100))
                                 VSlider {
                                     implicitWidth: 170
@@ -1192,6 +1226,7 @@ DialogLayer {
                             VRow {
                                 visible: root.elevenEngine
                                 label: qsTr("稳定性")
+                                tip: qsTr("ElevenLabs：低 = 语气更多变、更有表现力；高 = 更平稳一致。未调整时使用语音自身的设置。")
                                 hint: voiceRow.stability < 0 ? qsTr("语音默认") : qsTr("低 = 更有表现力，高 = 更平稳")
                                 VSlider {
                                     implicitWidth: 170
@@ -1204,6 +1239,7 @@ DialogLayer {
                             VRow {
                                 visible: root.elevenEngine
                                 label: qsTr("风格夸张度")
+                                tip: qsTr("ElevenLabs：放大这个语音原有的说话风格。越高越夸张，但生成更慢。")
                                 hint: voiceRow.style < 0 ? qsTr("语音默认") : qsTr("越高越夸张，但更慢")
                                 VSlider {
                                     implicitWidth: 170
@@ -1211,6 +1247,21 @@ DialogLayer {
                                     valueFromModel: true
                                     value: voiceRow.style < 0 ? 0 : voiceRow.style
                                     onMoved: value => voiceRow.tune(voiceRow.pitch, voiceRow.rate, voiceRow.stability, value)
+                                }
+                            }
+                            // Loudness of this character only, on top of the voice volume.
+                            VRow {
+                                label: qsTr("音量")
+                                tip: qsTr("只调整这个角色的音量，叠加在语音总音量之上。超过 100% 会放大声音，过高可能失真。")
+                                hint: qsTr("%1%").arg(Math.round(voiceRow.gain * 100))
+                                VSlider {
+                                    objectName: "live-translation-voice-gain-" + voiceRow.index
+                                    implicitWidth: 170
+                                    from: 0; to: 5; inputScale: 100
+                                    defaultValue: 1
+                                    valueFromModel: true
+                                    value: voiceRow.gain
+                                    onMoved: value => root.chars.setGain(voiceRow.index, value)
                                 }
                             }
                             RowLayout {
@@ -1225,7 +1276,7 @@ DialogLayer {
                                 }
                                 VButton {
                                     text: qsTr("恢复默认")
-                                    onClicked: voiceRow.tune(1, 1, -1, -1)
+                                    onClicked: { voiceRow.tune(1, 1, -1, -1); root.chars.setGain(voiceRow.index, 1) }
                                 }
                                 VButton {
                                     text: qsTr("试听")
@@ -1256,7 +1307,7 @@ DialogLayer {
     ColumnLayout {
         id: styleSection
         Layout.fillWidth: true
-        spacing: 0
+        spacing: 10
         Layout.topMargin: 10
         visible: root.page === 4 && root.supported
         DialogSection { text: qsTr("字幕样式") }

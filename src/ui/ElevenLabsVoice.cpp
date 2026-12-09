@@ -71,11 +71,53 @@ public:
         return voice.empty() || voice_ == voice;
     }
     std::optional<SpeechAudio> synthesize(const std::wstring& text, double rate) override {
-        if (!connection_ || !validVoiceId(voice_)) return std::nullopt;
-        const auto path = L"/v1/text-to-speech/" + voice_ + L"?output_format=pcm_22050";
+        std::optional<SpeechAudio> out;
+        std::vector<uint8_t> pcm;
+        stream(text, rate, false, [&](const uint8_t* data, size_t bytes) {
+            if (pcm.size() + bytes > kMaxBytes) return false;
+            pcm.insert(pcm.end(), data, data + bytes);
+            return true;
+        });
+        if (pcm.size() >= 2) {
+            pcm.resize(pcm.size() & ~size_t(1));
+            out = SpeechAudio{format(), std::move(pcm)};
+        }
+        return out;
+    }
+    // The streaming endpoint sends audio while it is generated, so the first
+    // words play after about one network round trip instead of the whole line.
+    bool streams() const override { return true; }
+    bool synthesizeStream(const std::wstring& text, double rate, const Chunk& chunk) override {
+        const auto f = format();
+        size_t total = 0;
+        return stream(text, rate, true, [&](const uint8_t* data, size_t bytes) {
+            total += bytes;
+            return total <= kMaxBytes && chunk(f, data, bytes);
+        }) && total > 0;
+    }
+private:
+    static constexpr size_t kMaxBytes = 16u * 1024 * 1024;
+    // 16-bit mono PCM at the requested rate.
+    static std::vector<uint8_t> format() {
+        WAVEFORMATEX f{};
+        f.wFormatTag = WAVE_FORMAT_PCM;
+        f.nChannels = 1;
+        f.nSamplesPerSec = sampleRate;
+        f.wBitsPerSample = 16;
+        f.nBlockAlign = 2;
+        f.nAvgBytesPerSec = sampleRate * 2;
+        const auto* raw = reinterpret_cast<const uint8_t*>(&f);
+        return {raw, raw + sizeof(f)};
+    }
+    // Sends the line and hands each piece of the answer to piece as it arrives
+    // (false from piece stops reading). False when the request failed.
+    template <class Piece>
+    bool stream(const std::wstring& text, double rate, bool live, Piece&& piece) {
+        if (!connection_ || !validVoiceId(voice_)) return false;
+        const auto path = L"/v1/text-to-speech/" + voice_ + (live ? L"/stream" : L"") + L"?output_format=pcm_22050";
         HINTERNET request = WinHttpOpenRequest(connection_, L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                                WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-        if (!request) return std::nullopt;
+        if (!request) return false;
         // speed is limited to 0.7..1.2 by the service; stability and style only when tuned.
         std::string settings = std::format(R"("speed":{:.2f})", std::clamp(rate * tune_.rate, 0.7, 1.2));
         if (tune_.stability >= 0) settings += std::format(R"(,"stability":{:.2f})", tune_.stability);
@@ -84,33 +126,22 @@ public:
             jsonString(utf8(text)), model, jsonString(language_), settings);
         const auto headers = std::wstring(L"Content-Type: application/json\r\nAccept: audio/pcm\r\nxi-api-key: ") +
             std::wstring(key_.begin(), key_.end());
-        std::optional<SpeechAudio> out;
+        bool ok = false;
         if (WinHttpSendRequest(request, headers.c_str(), DWORD(-1), const_cast<char*>(body.data()), DWORD(body.size()),
                                DWORD(body.size()), 0) &&
             WinHttpReceiveResponse(request, nullptr)) {
             DWORD status = 0, size = sizeof(status);
             WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                                 &status, &size, WINHTTP_NO_HEADER_INDEX);
-            std::vector<uint8_t> pcm;
-            for (DWORD available = 0; WinHttpQueryDataAvailable(request, &available) && available;) {
-                const auto at = pcm.size();
-                if (at + available > 16u * 1024 * 1024) break;
-                pcm.resize(at + available);
-                DWORD read = 0;
-                if (!WinHttpReadData(request, pcm.data() + at, available, &read)) { pcm.resize(at); break; }
-                pcm.resize(at + read);
-            }
-            if (status == 200 && pcm.size() >= 2) {
-                WAVEFORMATEX format{};
-                format.wFormatTag = WAVE_FORMAT_PCM;
-                format.nChannels = 1;
-                format.nSamplesPerSec = sampleRate;
-                format.wBitsPerSample = 16;
-                format.nBlockAlign = 2;
-                format.nAvgBytesPerSec = sampleRate * 2;
-                const auto* raw = reinterpret_cast<const uint8_t*>(&format);
-                pcm.resize(pcm.size() & ~size_t(1));
-                out = SpeechAudio{{raw, raw + sizeof(format)}, std::move(pcm)};
+            if (status == 200) {
+                ok = true;
+                std::vector<uint8_t> buffer;
+                for (DWORD available = 0; WinHttpQueryDataAvailable(request, &available) && available;) {
+                    buffer.resize(available);
+                    DWORD read = 0;
+                    if (!WinHttpReadData(request, buffer.data(), available, &read) || !read) break;
+                    if (!piece(buffer.data(), size_t(read))) break;
+                }
             } else {
                 // The body may echo request details; log the status only.
                 log::warn("live-voice", std::format("elevenlabs http={}", status));
@@ -119,9 +150,8 @@ public:
             log::warn("live-voice", std::format("elevenlabs request failed win32={}", GetLastError()));
         }
         WinHttpCloseHandle(request);
-        return out;
+        return ok;
     }
-private:
     std::string key_, language_ = "fr";
     std::wstring default_, voice_;
     VoiceTune tune_;

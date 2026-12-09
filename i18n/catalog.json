@@ -3937,6 +3937,34 @@
    "ru": "ElevenLabs (онлайн)"
   },
   {
+   "zh": "ElevenLabs：低 = 语气更多变、更有表现力；高 = 更平稳一致。未调整时使用语音自身的设置。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "ElevenLabs：低 = 語氣更多變、更有表現力；高 = 更平穩一致。未調整時使用語音自身的設定。",
+   "en": "ElevenLabs: low = more varied, more expressive delivery; high = steadier and more consistent. Untouched, the voice's own setting is used.",
+   "ja": "ElevenLabs：低い = 抑揚が豊かで表現力が高い、高い = 安定して一貫した話し方。未調整のときは音声自体の設定を使います。",
+   "ko": "ElevenLabs: 낮음 = 억양이 다채롭고 표현력이 풍부함, 높음 = 더 안정적이고 일정함. 조정하지 않으면 음성 자체 설정을 사용합니다.",
+   "es": "ElevenLabs: bajo = entonación más variada y expresiva; alto = más estable y uniforme. Sin ajustar, se usa la configuración propia de la voz.",
+   "fr": "ElevenLabs : bas = intonation plus variée et expressive ; haut = plus posée et régulière. Sans réglage, la voix garde son propre paramètre.",
+   "de": "ElevenLabs: niedrig = abwechslungsreicher, ausdrucksstärker; hoch = ruhiger und gleichmäßiger. Unverändert gilt die Einstellung der Stimme.",
+   "pt-BR": "ElevenLabs: baixo = entonação mais variada e expressiva; alto = mais estável e uniforme. Sem ajuste, usa a configuração da própria voz.",
+   "ru": "ElevenLabs: низко = более живая, выразительная интонация; высоко = ровнее и стабильнее. Без настройки используется собственный параметр голоса.",
+   "tr": "ElevenLabs: düşük = daha değişken ve etkileyici tonlama; yüksek = daha dengeli ve tutarlı. Ayarlanmadığında sesin kendi ayarı kullanılır."
+  },
+  {
+   "zh": "ElevenLabs：放大这个语音原有的说话风格。越高越夸张，但生成更慢。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "ElevenLabs：放大這個語音原有的說話風格。越高越誇張，但產生更慢。",
+   "en": "ElevenLabs: exaggerates the voice's own speaking style. Higher is more theatrical, but slower to generate.",
+   "ja": "ElevenLabs：音声本来の話し方のスタイルを強調します。高いほど大げさになりますが、生成は遅くなります。",
+   "ko": "ElevenLabs: 음성 고유의 말투를 강조합니다. 높을수록 과장되지만 생성이 느려집니다.",
+   "es": "ElevenLabs: exagera el estilo de habla propio de la voz. Cuanto más alto, más teatral, pero más lento de generar.",
+   "fr": "ElevenLabs : accentue le style d’élocution propre à la voix. Plus c’est haut, plus c’est théâtral, mais plus lent à générer.",
+   "de": "ElevenLabs: verstärkt den eigenen Sprechstil der Stimme. Höher wirkt theatralischer, braucht aber länger.",
+   "pt-BR": "ElevenLabs: exagera o estilo de fala da própria voz. Quanto mais alto, mais teatral, mas mais lento para gerar.",
+   "ru": "ElevenLabs: усиливает собственную манеру речи голоса. Чем выше, тем театральнее, но генерация медленнее.",
+   "tr": "ElevenLabs: sesin kendi konuşma tarzını abartır. Ne kadar yüksekse o kadar teatral olur, ancak üretimi yavaşlar."
+  },
+  {
    "zh": "Elgato HDR 输出模式设置失败，请关闭其他采集程序后重新连接，并检查日志中的 capture-elgato。",
    "src": "src/source/CaptureCardSource.cpp",
    "zh-TW": "Elgato HDR 輸出模式設定失敗，請關閉其他擷取程式後重新連接，並檢查日誌中的 capture-elgato。",
@@ -20853,6 +20881,20 @@
    "pt-BR": "Só esta parte da imagem é lida, e só a legenda centralizada é mantida; o texto da interface nas laterais é ignorado.",
    "ru": "Читается только эта часть изображения и остаются только субтитры по центру; текст интерфейса по бокам игнорируется.",
    "tr": "Görüntünün yalnızca bu kısmı okunur ve yalnızca ortadaki altyazı tutulur; kenarlardaki arayüz yazıları yok sayılır."
+  },
+  {
+   "zh": "只调整这个角色的音量，叠加在语音总音量之上。超过 100% 会放大声音，过高可能失真。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "只調整這個角色的音量，疊加在語音總音量之上。超過 100% 會放大聲音，過高可能失真。",
+   "en": "Volume of this character only, on top of the overall voice volume. Above 100% the sound is amplified; too high may distort.",
+   "ja": "このキャラクターだけの音量で、音声全体の音量に重ねて適用されます。100% を超えると増幅され、上げすぎると音が割れることがあります。",
+   "ko": "이 캐릭터의 음량만 조절하며 전체 음성 음량 위에 적용됩니다. 100%를 넘으면 소리를 증폭하며, 너무 높으면 소리가 찌그러질 수 있습니다.",
+   "es": "Volumen solo de este personaje, sobre el volumen general de las voces. Por encima del 100 % el sonido se amplifica; si es demasiado alto puede distorsionar.",
+   "fr": "Volume de ce personnage uniquement, en plus du volume général des voix. Au-delà de 100 %, le son est amplifié ; trop fort, il peut saturer.",
+   "de": "Lautstärke nur dieser Figur, zusätzlich zur Gesamtlautstärke der Stimmen. Über 100 % wird der Ton verstärkt; zu hoch kann er verzerren.",
+   "pt-BR": "Volume só deste personagem, somado ao volume geral das vozes. Acima de 100% o som é amplificado; alto demais pode distorcer.",
+   "ru": "Громкость только этого персонажа, поверх общей громкости голосов. Выше 100 % звук усиливается; слишком высокая громкость может давать искажения.",
+   "tr": "Yalnızca bu karakterin ses düzeyi; genel ses düzeyinin üzerine uygulanır. %100'ün üzerinde ses yükseltilir; çok yüksekse bozulabilir."
   },
   {
    "zh": "可以保存",
@@ -42257,6 +42299,20 @@
    "ru": "Озвучивать перевод"
   },
   {
+   "zh": "朗读速度。台词积压时还会自动稍微加快，以跟上对话。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "朗讀速度。台詞積壓時還會自動稍微加快，以跟上對話。",
+   "en": "Reading speed. It also speeds up a little on its own when lines pile up, to keep pace with the dialogue.",
+   "ja": "読み上げの速さです。セリフがたまると、会話に追いつくよう自動で少し速くなります。",
+   "ko": "읽는 속도입니다. 대사가 밀리면 대화를 따라가도록 자동으로 조금 빨라집니다.",
+   "es": "Velocidad de lectura. Además se acelera un poco sola cuando se acumulan frases, para seguir el ritmo del diálogo.",
+   "fr": "Vitesse de lecture. Elle accélère aussi un peu d’elle-même quand les répliques s’accumulent, pour suivre le dialogue.",
+   "de": "Lesegeschwindigkeit. Stauen sich Zeilen, wird sie automatisch etwas schneller, um mit dem Dialog Schritt zu halten.",
+   "pt-BR": "Velocidade de leitura. Ela também acelera um pouco sozinha quando as falas se acumulam, para acompanhar o diálogo.",
+   "ru": "Скорость чтения. Когда реплики накапливаются, она сама немного ускоряется, чтобы успевать за диалогом.",
+   "tr": "Okuma hızı. Repliklerin birikmesi durumunda diyaloğa yetişmek için kendiliğinden biraz hızlanır."
+  },
+  {
    "zh": "未使用",
    "src": "qml/ColourPanel.qml",
    "zh-TW": "未使用",
@@ -53765,6 +53821,20 @@
    "tr": "Yapı Doku Kayması"
   },
   {
+   "zh": "统一各语音音量",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "統一各語音音量",
+   "en": "Even out voice volumes",
+   "ja": "音声の音量をそろえる",
+   "ko": "음성 음량 맞추기",
+   "es": "Igualar el volumen de las voces",
+   "fr": "Égaliser le volume des voix",
+   "de": "Lautstärke der Stimmen angleichen",
+   "pt-BR": "Igualar o volume das vozes",
+   "ru": "Выравнивать громкость голосов",
+   "tr": "Ses düzeylerini eşitle"
+  },
+  {
    "zh": "统一设置所有游戏字幕的语言显示方式：中文优先（无译文时显示原文）、仅显示原文，或中英双语对照。",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "統一設定所有遊戲字幕的語言顯示方式：中文優先（無譯文時顯示原文）、僅顯示原文，或中英雙語對照。",
@@ -55503,6 +55573,20 @@
    "pt-BR": "Quantidade de controle automático",
    "ru": "Величина автоматической регулировки",
    "tr": "Otomatik kontrol miktarı"
+  },
+  {
+   "zh": "自动调整每句的音量，让克隆的声音和其他语音一样响。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "自動調整每句的音量，讓複製的聲音和其他語音一樣響。",
+   "en": "Adjusts each line's volume so cloned voices are as loud as the others.",
+   "ja": "セリフごとに音量を自動調整し、クローンした声も他の音声と同じ大きさにします。",
+   "ko": "대사마다 음량을 자동으로 조절해 복제한 음성도 다른 음성만큼 크게 들리게 합니다.",
+   "es": "Ajusta el volumen de cada frase para que las voces clonadas suenen tan fuerte como las demás.",
+   "fr": "Ajuste le volume de chaque réplique pour que les voix clonées soient aussi fortes que les autres.",
+   "de": "Passt die Lautstärke jeder Zeile an, damit geklonte Stimmen so laut wie die anderen sind.",
+   "pt-BR": "Ajusta o volume de cada fala para que as vozes clonadas fiquem tão altas quanto as outras.",
+   "ru": "Подстраивает громкость каждой реплики, чтобы клонированные голоса звучали так же громко, как остальные.",
+   "tr": "Her repliğin ses düzeyini ayarlar; böylece klonlanan sesler diğerleri kadar yüksek olur."
   },
   {
    "zh": "自动转 SDR",
@@ -58691,6 +58775,20 @@
    "pt-BR": "Colocar console em modo de repouso e desconectar",
    "ru": "Перевести консоль в режим покоя и отключиться",
    "tr": "Konsolu Dinlenme Moduna Al ve Bağlantıyı Kes"
+  },
+  {
+   "zh": "让声音更低沉或更尖细。Windows 语音只改变音高；本机 Piper 语音会同时改变音色（像放慢或加快录音），同一个语音因此可以听起来像另一个人。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "讓聲音更低沉或更尖細。Windows 語音只改變音高；本機 Piper 語音會同時改變音色（像放慢或加快錄音），同一個語音因此可以聽起來像另一個人。",
+   "en": "Makes the voice deeper or higher. Windows voices only change pitch; local Piper voices also change the timbre (like slowing down or speeding up a recording), so the same voice can sound like someone else.",
+   "ja": "声を低く、または高くします。Windows の音声は音の高さだけが変わります。ローカルの Piper 音声は声質も変わる（録音を遅く・速く再生するような変化）ため、同じ音声でも別人のように聞こえます。",
+   "ko": "목소리를 더 낮거나 높게 만듭니다. Windows 음성은 음높이만 바뀌고, 로컬 Piper 음성은 음색도 함께 바뀌어(녹음을 느리게 또는 빠르게 재생하는 것처럼) 같은 음성도 다른 사람처럼 들릴 수 있습니다.",
+   "es": "Hace la voz más grave o más aguda. Las voces de Windows solo cambian el tono; las voces locales de Piper también cambian el timbre (como ralentizar o acelerar una grabación), así que la misma voz puede sonar como otra persona.",
+   "fr": "Rend la voix plus grave ou plus aiguë. Les voix Windows ne changent que la hauteur ; les voix Piper locales changent aussi le timbre (comme une bande ralentie ou accélérée), si bien qu’une même voix peut sembler être quelqu’un d’autre.",
+   "de": "Macht die Stimme tiefer oder höher. Windows-Stimmen ändern nur die Tonhöhe; lokale Piper-Stimmen ändern auch die Klangfarbe (wie eine langsamer oder schneller abgespielte Aufnahme), sodass dieselbe Stimme wie jemand anderes klingen kann.",
+   "pt-BR": "Deixa a voz mais grave ou mais aguda. As vozes do Windows mudam só o tom; as vozes locais do Piper também mudam o timbre (como desacelerar ou acelerar uma gravação), então a mesma voz pode soar como outra pessoa.",
+   "ru": "Делает голос ниже или выше. Голоса Windows меняют только высоту; локальные голоса Piper меняют и тембр (как замедленная или ускоренная запись), поэтому один и тот же голос может звучать как другой человек.",
+   "tr": "Sesi daha kalın ya da daha ince yapar. Windows sesleri yalnızca perdeyi değiştirir; yerel Piper sesleri tınıyı da değiştirir (kaydı yavaşlatmak ya da hızlandırmak gibi), böylece aynı ses başka biri gibi duyulabilir."
   },
   {
    "zh": "记住上次大小",

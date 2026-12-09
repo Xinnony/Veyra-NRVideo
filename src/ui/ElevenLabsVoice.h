@@ -12,8 +12,8 @@
 namespace veyra::ui::elevenlabs {
 
 inline constexpr auto host = L"api.elevenlabs.io";
-// Low-latency multilingual model; French is supported.
-inline constexpr auto model = "eleven_flash_v2_5";
+// Low-latency multilingual model (same price and latency as Flash v2.5); French is supported.
+inline constexpr auto model = "eleven_v4_turbo";
 
 // key: the user's API key. defaultVoice: voice_id for lines without a character voice.
 std::unique_ptr<SpeechSynth> makeSynth(std::string key, std::wstring defaultVoice);

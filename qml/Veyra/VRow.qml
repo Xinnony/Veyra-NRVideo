@@ -8,6 +8,8 @@ Item {
     readonly property bool isRow: true
     property string label: ""
     property string hint: ""
+    // Hover tooltip on the label and hint: what the setting does.
+    property string tip: ""
     property color hintColor: Theme.t3
     property string value: ""
     // Narrow panels with a wide control (导出 输出设置): the hint runs under the
@@ -55,6 +57,10 @@ Item {
             Layout.minimumWidth: 0
             Layout.columnSpan: row.stacked ? 2 : 1
             spacing: 2
+            HoverHandler { id: tipHover; enabled: row.tip.length > 0 }
+            ToolTip.visible: row.tip.length > 0 && tipHover.hovered
+            ToolTip.text: row.tip
+            ToolTip.delay: 400
             // fillWidth here too: without a hint the label is the column's only child,
             // and a layout with no filling child cannot grow, which left the control
             // beside the label instead of at the row's right edge.

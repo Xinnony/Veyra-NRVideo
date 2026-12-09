@@ -370,7 +370,8 @@ Popup {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             text: row.modelData.label
-                                            color: row.modelData.danger === true ? Theme.err
+                                            color: row.modelData.textColor ? row.modelData.textColor
+                                                   : row.modelData.danger === true ? Theme.err
                                                    : row.modelData.gold === true ? Theme.warn : Theme.t1
                                             font.family: Theme.fontUi
                                             font.pixelSize: Theme.fsBody
@@ -406,7 +407,8 @@ Popup {
                                     Rectangle {
                                         objectName: "vmenu-option-action"
                                         visible: !!row.modelData.action && !row.modelData.disabled
-                                        opacity: optHover.hovered ? 1 : 0
+                                        // actionActive: shown without hover (a voice playing shows its stop button).
+                                        opacity: optHover.hovered || row.modelData.actionActive === true ? 1 : 0
                                         implicitWidth: 26; implicitHeight: 26
                                         radius: 7
                                         color: actionArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)

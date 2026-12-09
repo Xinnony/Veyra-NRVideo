@@ -175,7 +175,7 @@ Profiles (name, averaged embedding, chosen voices) stay in
   SHA-256 in src/ui/AsrModels.cpp (same-digest GH-Proxy fallback).
 
 Optional online voices use the user's own [ElevenLabs](https://elevenlabs.io)
-account through its public REST API (`eleven_flash_v2_5`); no ElevenLabs code is
+account through its public REST API (`eleven_v4_turbo`); no ElevenLabs code is
 bundled. Only the translated text of the line being spoken and the chosen
 voice_id are sent; programme audio never leaves the PC. The API key is kept in
 the Windows Credential Manager of the current user, never in Veyra's settings.

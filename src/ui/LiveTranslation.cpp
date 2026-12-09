@@ -210,6 +210,7 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     readNames_ = settings_.value(QStringLiteral("readNames"), false).toBool();
     voiceInterrupt_ = settings_.value(QStringLiteral("voiceInterrupt"), false).toBool();
     voiceVolume_ = std::clamp(settings_.value(QStringLiteral("voiceVolume"), 100).toInt(), 0, 100);
+    voiceNormalize_ = settings_.value(QStringLiteral("voiceNormalize"), true).toBool();
     voiceDuck_ = std::clamp(settings_.value(QStringLiteral("voiceDuck"), 35).toInt(), 0, 100);
     voiceEngine_ = std::clamp(settings_.value(QStringLiteral("voiceEngine"), int(WindowsVoice)).toInt(),
                               int(WindowsVoice), int(ElevenLabsEngine));
@@ -219,7 +220,9 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     });
     voice_->setLanguage(targetLanguage_.toStdWString());
     voice_->setVolume(float(voiceVolume_) / 100.0f);
+    voice_->setNormalize(voiceNormalize_);
     piper_.setVolume(float(voiceVolume_) / 100.0f);
+    piper_.setNormalize(voiceNormalize_);
     connect(&piper_, &PiperVoice::speakingChanged, this, &LiveTranslation::setVoiceSpeaking);
     characters_.setLanguage(targetLanguage_);
     rebuildElevenLabs();
@@ -238,6 +241,11 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     connect(&characters_, &CharacterVoices::previewRequested, this,
             [this](const QString& text, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice) {
         speakWith(text, windowsVoice, elevenVoice, piperVoice, true);
+    });
+    connect(&characters_, &CharacterVoices::stopSpeechRequested, this, [this] {
+        voice_->cancel();
+        piper_.cancel();
+        if (eleven_) eleven_->cancel();
     });
     connect(&piper_, &PiperVoice::changed, this, [this] {
         characters_.setPiperVoices(piper_.installed(), piper_.voicesInstalled(), piper_.moreInstalled());
@@ -747,6 +755,16 @@ void LiveTranslation::setVoiceVolume(int value) {
     emit changed();
 }
 
+void LiveTranslation::setVoiceNormalize(bool on) {
+    if (voiceNormalize_ == on) return;
+    voiceNormalize_ = on;
+    settings_.setValue(QStringLiteral("voiceNormalize"), on);
+    voice_->setNormalize(on);
+    piper_.setNormalize(on);
+    if (eleven_) eleven_->setNormalize(on);
+    emit changed();
+}
+
 void LiveTranslation::setVoiceDuck(int value) {
     value = std::clamp(value, 0, 100);
     if (voiceDuck_ == value) return;
@@ -805,6 +823,7 @@ void LiveTranslation::rebuildElevenLabs() {
     });
     eleven_->setLanguage(targetLanguage_.toStdWString());
     eleven_->setVolume(float(voiceVolume_) / 100.0f);
+    eleven_->setNormalize(voiceNormalize_);
 }
 
 void LiveTranslation::speakLine(const QString& line, qint64 endUs) {
@@ -900,6 +919,7 @@ void LiveTranslation::finishCloneLine() {
 
 void LiveTranslation::setVoiceSpeaking(bool speaking) {
     voiceSpeaking_ = speaking;
+    characters_.voiceSpeaking(speaking);
     stepDuck();
 }
 

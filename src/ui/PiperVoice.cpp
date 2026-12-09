@@ -48,6 +48,7 @@ PiperVoice::PiperVoice(const QString& dataDirectory, QObject* parent)
         if (!job_) { stop(); failed_ = true; error_ = QStringLiteral("job"); emit changed(); return; }
         send({{"folder", root_}, {"threads", 2}});
         send({{"volume", double(volume_)}});
+        send({{"normalize", normalize_}});
         for (const auto& message : std::exchange(pending_, {})) send(message);
     });
     connect(&process_, &QProcess::readyReadStandardOutput, this, &PiperVoice::readOutput);
@@ -188,6 +189,10 @@ void PiperVoice::speak(const QString& line, const QString& voice, bool interrupt
     send(message);
 }
 void PiperVoice::cancel() { send({{"cancel", true}}); }
+void PiperVoice::setNormalize(bool on) {
+    normalize_ = on;
+    send({{"normalize", on}});
+}
 void PiperVoice::setVolume(float volume) {
     volume_ = volume;
     send({{"volume", double(volume)}});

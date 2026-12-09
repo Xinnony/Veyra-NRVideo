@@ -170,6 +170,7 @@ QVariant VoiceListModel::data(const QModelIndex& index, int role) const {
     case CloneState: return owner_.cloneStateOf(v);
     case CloneClips: return int(v.cloneClips.size());
     case CloneSeconds: return double(v.cloneSamples) / double(asr::sampleRate);
+    case Gain: return v.gain;
     default: return {};
     }
 }
@@ -180,7 +181,7 @@ QHash<int, QByteArray> VoiceListModel::roleNames() const {
             {Seconds, "seconds"}, {Current, "current"}, {Playing, "playing"}, {LastLine, "lastLine"},
             {Gender, "gender"}, {GenderSet, "genderSet"}, {Pitch, "pitch"}, {Rate, "rate"},
             {Stability, "stability"}, {Style, "style"}, {PiperVoice, "piperVoice"},
-            {CloneState, "cloneState"}, {CloneClips, "cloneClips"}, {CloneSeconds, "cloneSeconds"}};
+            {CloneState, "cloneState"}, {CloneClips, "cloneClips"}, {CloneSeconds, "cloneSeconds"}, {Gain, "gain"}};
 }
 
 // --- voices -----------------------------------------------------------------
@@ -189,6 +190,11 @@ CharacterVoices::CharacterVoices(const QString& dataDirectory, QObject* parent)
     : QObject(parent), file_(QDir(dataDirectory).filePath(QStringLiteral("live-characters.json"))),
       assets_(asr::root(dataDirectory), asr::speakerAssets()), clipSlot_(std::make_shared<ClipSlot>()) {
     connect(&assets_, &ModelAssets::changed, this, &CharacterVoices::changed);
+    previewGuard_.setSingleShot(true);
+    previewGuard_.setInterval(30000);
+    connect(&previewGuard_, &QTimer::timeout, this, &CharacterVoices::endPreview);
+    // Rows move when a character is removed: the previewed row is read again.
+    connect(this, &CharacterVoices::voicesChanged, this, &CharacterVoices::previewChanged);
     load();
     elevenKey_ = elevenlabs::loadKey();
     if (!elevenKey_.empty()) refreshElevenVoices();
@@ -258,6 +264,7 @@ void CharacterVoices::load() {
         v.rate = std::clamp(object.value(QStringLiteral("rate")).toDouble(1.0), 0.5, 2.0);
         v.stability = std::clamp(object.value(QStringLiteral("stability")).toDouble(-1.0), -1.0, 1.0);
         v.style = std::clamp(object.value(QStringLiteral("style")).toDouble(-1.0), -1.0, 1.0);
+        v.gain = std::clamp(object.value(QStringLiteral("gain")).toDouble(1.0), 0.0, 5.0);
         v.genderSet = std::clamp(object.value(QStringLiteral("gender")).toInt(0), 0, 2);
         v.male = std::clamp(object.value(QStringLiteral("male")).toDouble(0), 0.0, 1000.0);
         v.female = std::clamp(object.value(QStringLiteral("female")).toDouble(0), 0.0, 1000.0);
@@ -282,7 +289,7 @@ void CharacterVoices::save() const {
                                 {"elevenVoice", v.elevenVoice}, {"embedding", embedding}, {"gender", v.genderSet},
                                 {"male", std::round(v.male * 100.0) / 100.0}, {"female", std::round(v.female * 100.0) / 100.0},
                                 {"autoVoice", v.autoVoice}, {"pitch", v.pitch}, {"rate", v.rate},
-                                {"stability", v.stability}, {"style", v.style}, {"piperVoice", v.piperVoice},
+                                {"stability", v.stability}, {"style", v.style}, {"gain", v.gain}, {"piperVoice", v.piperVoice},
                                 {"clonedVoice", v.clonedVoice}});
     }
     QSaveFile file(file_);
@@ -464,15 +471,15 @@ QString CharacterVoices::piperVoiceNamed(const QString& name) const {
 }
 
 QString CharacterVoices::piperKey(const Voice& v) const {
-    return QString::fromStdWString(voiceKey(v.piperVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0}));
+    return QString::fromStdWString(voiceKey(v.piperVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0, v.gain}));
 }
 
 QString CharacterVoices::windowsKey(const Voice& v) const {
-    return QString::fromStdWString(voiceKey(v.windowsVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0}));
+    return QString::fromStdWString(voiceKey(v.windowsVoice.toStdWString(), {v.pitch, v.rate, -1.0, -1.0, v.gain}));
 }
 
 QString CharacterVoices::elevenKey(const Voice& v) const {
-    return QString::fromStdWString(voiceKey(v.elevenVoice.toStdWString(), {1.0, v.rate, v.stability, v.style}));
+    return QString::fromStdWString(voiceKey(v.elevenVoice.toStdWString(), {1.0, v.rate, v.stability, v.style, v.gain}));
 }
 
 std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitSpeakers(const QString& subtitle) {
@@ -667,9 +674,12 @@ void CharacterVoices::playVoice(int row) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     const auto& v = voices_[size_t(row)];
     player_->cancel();
-    if (v.clip.empty() && !v.lastLine.isEmpty()) {
+    if (v.clip.empty()) {
+        // No clip of the original voice (it is kept in memory only): the
+        // character's speech voice reads its last line or a sample instead.
         setPlaying(-1);
-        emit previewRequested(v.lastLine, windowsKey(v), elevenKey(v), piperKey(v));
+        if (previewId_ == v.id && previewVoice_.isEmpty()) stopPreview();
+        else previewOf(v);
         return;
     }
     if (v.id == playingId_ || v.id == pendingPlayId_ || v.clip.empty()) {
@@ -809,12 +819,25 @@ void CharacterVoices::setTune(int row, double pitch, double rate, double stabili
     save();
 }
 
+void CharacterVoices::setGain(int row, double gain) {
+    if (row < 0 || size_t(row) >= voices_.size()) return;
+    auto& v = voices_[size_t(row)];
+    v.gain = std::isfinite(gain) ? std::clamp(gain, 0.0, 5.0) : 1.0;
+    refreshRow(row);
+    save();
+}
+
 void CharacterVoices::previewVoiceAs(int row, const QString& voiceId) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     // A copy of the character with that voice for every engine: the engine in use reads it.
     auto v = voices_[size_t(row)];
     v.windowsVoice = v.elevenVoice = v.piperVoice = voiceId.left(512);
-    previewOf(v);
+    // The same voice again stops it.
+    if (previewId_ == v.id && previewVoice_ == v.elevenVoice) {
+        stopPreview();
+        return;
+    }
+    previewOf(v, v.elevenVoice);
 }
 
 void CharacterVoices::previewVoice(int row) {
@@ -822,7 +845,28 @@ void CharacterVoices::previewVoice(int row) {
     previewOf(voices_[size_t(row)]);
 }
 
-void CharacterVoices::previewOf(const Voice& v) {
+void CharacterVoices::stopPreview() {
+    if (previewId_ < 0) return;
+    endPreview();
+    emit stopSpeechRequested();
+}
+
+void CharacterVoices::endPreview() {
+    previewGuard_.stop();
+    if (previewId_ < 0) return;
+    previewId_ = -1;
+    previewVoice_.clear();
+    previewStarted_ = false;
+    emit previewChanged();
+}
+
+void CharacterVoices::voiceSpeaking(bool speaking) {
+    if (previewId_ < 0) return;
+    if (speaking) previewStarted_ = true;
+    else if (previewStarted_) endPreview();
+}
+
+void CharacterVoices::previewOf(const Voice& v, const QString& voiceId) {
     auto text = v.lastLine;
     if (text.isEmpty()) {
         // A sample in the language the voices read, not the interface language.
@@ -839,6 +883,11 @@ void CharacterVoices::previewOf(const Voice& v) {
     }
     player_->cancel();
     setPlaying(-1);
+    previewId_ = v.id;
+    previewVoice_ = voiceId;
+    previewStarted_ = false;
+    previewGuard_.start();
+    emit previewChanged();
     emit previewRequested(text, windowsKey(v), elevenKey(v), piperKey(v));
 }
 

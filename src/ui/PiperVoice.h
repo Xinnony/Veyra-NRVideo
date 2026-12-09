@@ -56,6 +56,8 @@ public:
     void speak(const QString& line, const QString& voice = {}, bool interrupt = false);
     void cancel();
     void setVolume(float volume);
+    // Evens out the voices' loudness (SpeechVoice::setNormalize in the worker).
+    void setNormalize(bool on);
 
 signals:
     void changed();
@@ -79,6 +81,7 @@ private:
     int loading_ = -2;
     QString error_;
     float volume_ = 1.0f;
+    bool normalize_ = false;
     bool active_ = false, ready_ = false, failed_ = false, stopping_ = false;
 };
 }

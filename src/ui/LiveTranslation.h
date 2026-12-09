@@ -63,6 +63,8 @@ class LiveTranslation final : public QObject {
     // Reads each translated line aloud with a Windows voice of the target language.
     Q_PROPERTY(bool voiceEnabled READ voiceEnabled WRITE setVoiceEnabled NOTIFY changed)
     Q_PROPERTY(int voiceVolume READ voiceVolume WRITE setVoiceVolume NOTIFY changed)
+    // Brings every voice to about the same loudness (on by default).
+    Q_PROPERTY(bool voiceNormalize READ voiceNormalize WRITE setVoiceNormalize NOTIFY changed)
     // Programme volume (percent) while the voice speaks.
     Q_PROPERTY(int voiceDuck READ voiceDuck WRITE setVoiceDuck NOTIFY changed)
     Q_PROPERTY(QString voiceName READ voiceName NOTIFY changed)
@@ -149,6 +151,7 @@ public:
     bool voiceOnlyActive() const { return voiceOnly_ && recognitionSource_ == ScreenText; }
     bool voiceEnabled() const { return voiceEnabled_; }
     int voiceVolume() const { return voiceVolume_; }
+    bool voiceNormalize() const { return voiceNormalize_; }
     int voiceDuck() const { return voiceDuck_; }
     QString voiceName() const { return voiceName_; }
     enum VoiceEngine { WindowsVoice, PiperVoiceEngine, ElevenLabsEngine };
@@ -215,6 +218,7 @@ public:
     void setReadNames(bool value);
     void setVoiceEnabled(bool value);
     void setVoiceVolume(int value);
+    void setVoiceNormalize(bool on);
     void setVoiceDuck(int value);
     void setVoiceEngine(int value);
     Q_INVOKABLE void downloadPiper() { piper_.download(); }
@@ -329,6 +333,7 @@ private:
     int voiceEngine_ = WindowsVoice;
     bool voiceEnabled_ = false, voiceSpeaking_ = false;
     int voiceVolume_ = 100, voiceDuck_ = 35;
+    bool voiceNormalize_ = true;
     double duck_ = 1.0;
     QString voiceName_;
     QElapsedTimer clock_;

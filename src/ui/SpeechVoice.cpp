@@ -11,6 +11,7 @@
 
 #include <audioclient.h>
 #include <mmdeviceapi.h>
+#include <mmreg.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include <cwctype>
 #include <deque>
 #include <format>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -57,6 +59,21 @@ std::optional<VoiceInformation> findVoice(const std::wstring& language) {
         if (!sameLanguage && primary(tag) == primary(wanted)) sameLanguage = voice;
     }
     return sameLanguage;
+}
+
+// 16 = 16-bit PCM, 32 = 32-bit float (plain or extensible), 0 = anything else.
+int sampleKind(const std::vector<uint8_t>& format) {
+    if (format.size() < sizeof(WAVEFORMATEX)) return 0;
+    const auto* f = reinterpret_cast<const WAVEFORMATEX*>(format.data());
+    WORD tag = f->wFormatTag;
+    if (tag == WAVE_FORMAT_EXTENSIBLE && format.size() >= sizeof(WAVEFORMATEXTENSIBLE)) {
+        // The subformat GUIDs carry the plain format tag in Data1.
+        const auto data1 = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(format.data())->SubFormat.Data1;
+        tag = data1 == WAVE_FORMAT_IEEE_FLOAT || data1 == WAVE_FORMAT_PCM ? WORD(data1) : WORD(0);
+    }
+    if (tag == WAVE_FORMAT_PCM && f->wBitsPerSample == 16) return 16;
+    if (tag == WAVE_FORMAT_IEEE_FLOAT && f->wBitsPerSample == 32) return 32;
+    return 0;
 }
 
 // SynthesizeTextToStreamAsync returns a RIFF/WAVE file; keep fmt and data.
@@ -128,9 +145,17 @@ struct SpeechVoice::Impl {
         std::wstring voice;
     };
 
+    // A line's samples, growing while a streaming engine still delivers them.
+    struct LineAudio {
+        std::mutex mutex;
+        std::condition_variable more;
+        std::vector<uint8_t> format; // set before the line goes to the player
+        std::vector<uint8_t> pcm;
+        bool done = false;
+    };
     // A synthesized line waiting for the player.
     struct Ready {
-        SpeechAudio audio;
+        std::shared_ptr<LineAudio> audio;
         uint64_t generation = 0;
     };
 
@@ -142,6 +167,10 @@ struct SpeechVoice::Impl {
     std::deque<Ready> ready; // at most one: the next line is made while this one plays
     std::wstring language;
     std::atomic<float> volume{1.0f};
+    std::atomic<bool> normalize{false};
+    // Voice thread only: each voice's recent loudness (dBFS), so a streamed
+    // line can be levelled before all of it has arrived.
+    std::map<std::wstring, double> voiceLevels;
     std::atomic<uint64_t> generation{0};
     bool stop = false, speaking = false, playing = false;
     std::thread worker, player;
@@ -230,16 +259,107 @@ struct SpeechVoice::Impl {
                 double rate = 1.1 + 0.15 * double(std::min<size_t>(stillWaiting, 2));
                 if (busy) rate += 0.1;
                 if (age > std::chrono::milliseconds(1500)) rate += 0.15;
-                const auto audio = synth->synthesize(line.text, std::min(rate, 1.6));
-                if (generation.load() != lineGeneration) continue;
-                if (!audio) { log::warn("live-voice", "speech synthesis returned no audio"); continue; }
-                {
-                    std::lock_guard lock(mutex);
-                    if (generation.load() != lineGeneration) continue;
-                    ready.push_back({std::move(*audio), lineGeneration});
-                    if (!player.joinable()) player = std::thread([this] { playLoop(); });
+                // The character's own loudness (0..500 %) and, when on, the level that
+                // evens out the voices; both on top of the overall voice volume.
+                VoiceTune lineTune;
+                const auto voiceId = parseVoiceKey(line.voice, lineTune);
+                const auto gainFor = [&](std::optional<double> measured, bool partial) {
+                    float gain = float(lineTune.gain);
+                    if (!normalize.load()) return gain;
+                    const auto known = voiceLevels.find(voiceId);
+                    if (known != voiceLevels.end())
+                        measured = measured ? (partial ? (*measured + known->second) / 2 : *measured) : known->second;
+                    return measured ? gain * speechlevel::normalizeGain(*measured) : gain;
+                };
+                const auto remember = [&](const std::vector<uint8_t>& format, const std::vector<uint8_t>& raw) {
+                    const auto level = speechlevel::loudnessDb(format, raw.data(), raw.size());
+                    if (!level) return;
+                    if (voiceLevels.size() > 256) voiceLevels.clear();
+                    const auto [at, added] = voiceLevels.try_emplace(voiceId, *level);
+                    if (!added) at->second = 0.7 * at->second + 0.3 * *level;
+                };
+                // To the player; false when the line was cancelled meanwhile.
+                const auto hand = [&](std::shared_ptr<LineAudio> audio) {
+                    {
+                        std::lock_guard lock(mutex);
+                        if (generation.load() != lineGeneration) return false;
+                        ready.push_back({std::move(audio), lineGeneration});
+                        if (!player.joinable()) player = std::thread([this] { playLoop(); });
+                    }
+                    playWake.notify_one();
+                    return true;
+                };
+                const double lineRate = std::min(rate, 1.6);
+                if (synth->streams()) {
+                    // Played once a little is buffered (enough to level it and to
+                    // ride out network hiccups); the rest is added as it arrives.
+                    auto audio = std::make_shared<LineAudio>();
+                    std::vector<uint8_t> format, raw, head, carry;
+                    size_t prebuffer = 0, frameBytes = 0;
+                    float gain = 1.0f;
+                    bool handed = false, dropped = false;
+                    const auto release = [&] {
+                        gain = gainFor(speechlevel::loudnessDb(format, head.data(), head.size()), true);
+                        speechlevel::applyGain(format, head.data(), head.size(), gain);
+                        audio->format = format;
+                        audio->pcm = std::move(head);
+                        head.clear();
+                        handed = hand(audio);
+                        dropped = !handed;
+                    };
+                    const bool ok = synth->synthesizeStream(line.text, lineRate,
+                        [&](const std::vector<uint8_t>& f, const uint8_t* data, size_t bytes) {
+                            if (dropped || generation.load() != lineGeneration) return false;
+                            if (format.empty()) {
+                                if (f.size() < sizeof(WAVEFORMATEX)) return false;
+                                format = f;
+                                const auto* wf = reinterpret_cast<const WAVEFORMATEX*>(format.data());
+                                frameBytes = std::max<size_t>(1, wf->nBlockAlign);
+                                prebuffer = size_t(wf->nAvgBytesPerSec * 0.35) / frameBytes * frameBytes;
+                            }
+                            // Whole frames only: network pieces may split a sample.
+                            carry.insert(carry.end(), data, data + bytes);
+                            const size_t whole = carry.size() / frameBytes * frameBytes;
+                            if (!whole) return true;
+                            std::vector<uint8_t> piece(carry.begin(), carry.begin() + whole);
+                            carry.erase(carry.begin(), carry.begin() + whole);
+                            raw.insert(raw.end(), piece.begin(), piece.end());
+                            if (!handed) {
+                                head.insert(head.end(), piece.begin(), piece.end());
+                                if (head.size() >= prebuffer) release();
+                                return !dropped;
+                            }
+                            speechlevel::applyGain(format, piece.data(), piece.size(), gain);
+                            {
+                                std::lock_guard lock(audio->mutex);
+                                audio->pcm.insert(audio->pcm.end(), piece.begin(), piece.end());
+                            }
+                            audio->more.notify_all();
+                            return true;
+                        });
+                    if (!handed && !dropped && !head.empty()) release();
+                    {
+                        std::lock_guard lock(audio->mutex);
+                        audio->done = true;
+                    }
+                    audio->more.notify_all();
+                    if (!format.empty() && !raw.empty()) remember(format, raw);
+                    if (!handed && !dropped && generation.load() == lineGeneration && (!ok || raw.empty()))
+                        log::warn("live-voice", "speech synthesis returned no audio");
+                    continue;
                 }
-                playWake.notify_one();
+                auto synthesized = synth->synthesize(line.text, lineRate);
+                if (generation.load() != lineGeneration) continue;
+                if (!synthesized) { log::warn("live-voice", "speech synthesis returned no audio"); continue; }
+                remember(synthesized->format, synthesized->pcm);
+                const float gain = gainFor(speechlevel::loudnessDb(synthesized->format, synthesized->pcm.data(),
+                                                                   synthesized->pcm.size()), false);
+                speechlevel::applyGain(synthesized->format, synthesized->pcm.data(), synthesized->pcm.size(), gain);
+                auto audio = std::make_shared<LineAudio>();
+                audio->format = std::move(synthesized->format);
+                audio->pcm = std::move(synthesized->pcm);
+                audio->done = true;
+                hand(std::move(audio));
             } catch (const winrt::hresult_error& e) {
                 log::warn("live-voice", std::format("speech synthesis failed hr=0x{:08x} {}", uint32_t(e.code()),
                     winrt::to_string(e.message())));
@@ -254,7 +374,7 @@ struct SpeechVoice::Impl {
 
     // One short-lived shared stream per line: the default output may change
     // between lines (headset plugged in), and opening it costs a few ms.
-    void play(const SpeechAudio& audio, uint64_t lineGeneration) {
+    void play(const std::shared_ptr<LineAudio>& audio, uint64_t lineGeneration) {
         ComPtr<IMMDeviceEnumerator> devices;
         ComPtr<IMMDevice> device;
         ComPtr<IAudioClient> client;
@@ -266,7 +386,8 @@ struct SpeechVoice::Impl {
             log::warn("live-voice", "no default audio output");
             return;
         }
-        const auto* format = reinterpret_cast<const WAVEFORMATEX*>(audio.format.data());
+        if (!audio || audio->format.size() < sizeof(WAVEFORMATEX)) return;
+        const auto* format = reinterpret_cast<const WAVEFORMATEX*>(audio->format.data());
         constexpr REFERENCE_TIME kBuffer = 2'000'000; // 200 ms
         const HRESULT init = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, kBuffer, 0, format, nullptr);
@@ -278,7 +399,6 @@ struct SpeechVoice::Impl {
         }
         const UINT32 frameBytes = format->nBlockAlign;
         if (!frameBytes) return;
-        const UINT32 totalFrames = UINT32(audio.pcm.size() / frameBytes);
         float appliedVolume = -1.0f;
         UINT32 channels = 0;
         if (SUCCEEDED(client->GetService(IID_PPV_ARGS(&streamVolume)))) streamVolume->GetChannelCount(&channels);
@@ -292,14 +412,28 @@ struct SpeechVoice::Impl {
         applyVolume();
         UINT32 written = 0;
         bool started = false;
-        while (written < totalFrames && generation.load() == lineGeneration) {
+        while (generation.load() == lineGeneration) {
+            // A streamed line grows while it plays: wait briefly for more.
+            UINT32 available = 0;
+            {
+                std::unique_lock lock(audio->mutex);
+                available = UINT32(audio->pcm.size() / frameBytes);
+                if (written >= available) {
+                    if (audio->done) break;
+                    audio->more.wait_for(lock, std::chrono::milliseconds(10));
+                    continue;
+                }
+            }
             UINT32 padding = 0;
             if (FAILED(client->GetCurrentPadding(&padding))) break;
-            const UINT32 frames = std::min(bufferFrames - padding, totalFrames - written);
+            const UINT32 frames = std::min(bufferFrames - padding, available - written);
             if (frames) {
                 BYTE* data = nullptr;
                 if (FAILED(render->GetBuffer(frames, &data))) break;
-                std::memcpy(data, audio.pcm.data() + size_t(written) * frameBytes, size_t(frames) * frameBytes);
+                {
+                    std::lock_guard lock(audio->mutex);
+                    std::memcpy(data, audio->pcm.data() + size_t(written) * frameBytes, size_t(frames) * frameBytes);
+                }
                 render->ReleaseBuffer(frames, 0);
                 written += frames;
             }
@@ -352,6 +486,75 @@ void SpeechVoice::setLanguage(std::wstring language) {
 }
 
 void SpeechVoice::setVolume(float volume) { p_->volume = std::clamp(volume, 0.0f, 1.0f); }
+void SpeechVoice::setNormalize(bool on) { p_->normalize = on; }
+
+namespace speechlevel {
+std::optional<double> loudnessDb(const std::vector<uint8_t>& format, const uint8_t* pcm, size_t bytes) {
+    const int kind = sampleKind(format);
+    if (!kind || !pcm) return std::nullopt;
+    const auto* f = reinterpret_cast<const WAVEFORMATEX*>(format.data());
+    const size_t sampleBytes = size_t(kind / 8);
+    const size_t count = bytes / sampleBytes;
+    const size_t block = std::max<size_t>(1, size_t(f->nSamplesPerSec) * std::max<WORD>(1, f->nChannels) / 50);
+    const auto sample = [&](size_t i) {
+        if (kind == 16) {
+            int16_t v;
+            std::memcpy(&v, pcm + i * 2, 2);
+            return double(v) / 32768.0;
+        }
+        float v;
+        std::memcpy(&v, pcm + i * 4, 4);
+        return std::isfinite(v) ? double(v) : 0.0;
+    };
+    // Pauses between words do not make a voice sound quieter: only blocks
+    // above the gate count.
+    constexpr double gate = 1e-5; // -50 dBFS
+    double sum = 0;
+    size_t active = 0;
+    for (size_t at = 0; at + block <= count; at += block) {
+        double power = 0;
+        for (size_t i = at; i < at + block; ++i) power += sample(i) * sample(i);
+        power /= double(block);
+        if (power > gate) { sum += power; ++active; }
+    }
+    if (!active) return std::nullopt;
+    return 10.0 * std::log10(sum / double(active));
+}
+
+float normalizeGain(double level) {
+    if (!std::isfinite(level)) return 1.0f;
+    return float(std::clamp(std::pow(10.0, (kTargetDb - level) / 20.0), 0.5, 4.0));
+}
+
+void applyGain(const std::vector<uint8_t>& format, uint8_t* pcm, size_t bytes, float gain) {
+    const int kind = sampleKind(format);
+    if (!kind || !pcm || std::abs(gain - 1.0f) < 0.005f) return;
+    // Louder than recorded: peaks bend under full scale instead of clipping.
+    constexpr float knee = 0.8f;
+    const auto shape = [gain](float x) {
+        x *= gain;
+        if (gain <= 1.0f) return x;
+        const float a = std::abs(x);
+        if (a <= knee) return x;
+        return std::copysign(knee + (1.0f - knee) * std::tanh((a - knee) / (1.0f - knee)), x);
+    };
+    if (kind == 16) {
+        for (size_t i = 0; i + 2 <= bytes; i += 2) {
+            int16_t v;
+            std::memcpy(&v, pcm + i, 2);
+            v = int16_t(std::clamp(std::lround(shape(float(v) / 32768.0f) * 32767.0f), -32768L, 32767L));
+            std::memcpy(pcm + i, &v, 2);
+        }
+    } else {
+        for (size_t i = 0; i + 4 <= bytes; i += 4) {
+            float v;
+            std::memcpy(&v, pcm + i, 4);
+            v = std::clamp(shape(std::isfinite(v) ? v : 0.0f), -1.0f, 1.0f);
+            std::memcpy(pcm + i, &v, 4);
+        }
+    }
+}
+} // namespace speechlevel
 
 std::wstring voiceKey(const std::wstring& id, const VoiceTune& tune) {
     std::wstring extra;
@@ -362,6 +565,7 @@ std::wstring voiceKey(const std::wstring& id, const VoiceTune& tune) {
     if (std::abs(tune.rate - 1.0) >= 0.005) add(L"rate", tune.rate);
     if (tune.stability >= 0) add(L"stability", tune.stability);
     if (tune.style >= 0) add(L"style", tune.style);
+    if (std::abs(tune.gain - 1.0) >= 0.005) add(L"gain", tune.gain);
     return id + extra;
 }
 
@@ -384,6 +588,7 @@ std::wstring parseVoiceKey(const std::wstring& key, VoiceTune& tune) {
             else if (name == L"rate") tune.rate = value(text, 0.5, 2.0, 1.0);
             else if (name == L"stability") tune.stability = value(text, 0.0, 1.0, -1.0);
             else if (name == L"style") tune.style = value(text, 0.0, 1.0, -1.0);
+            else if (name == L"gain") tune.gain = value(text, 0.0, 5.0, 1.0);
         }
         from = end + 1;
     }

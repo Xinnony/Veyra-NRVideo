@@ -272,6 +272,8 @@ int runWorker() {
                 voice.cancel();
             else if (message.contains(QStringLiteral("volume")))
                 voice.setVolume(float(message.value(QStringLiteral("volume")).toDouble(1.0)));
+            else if (message.contains(QStringLiteral("normalize")))
+                voice.setNormalize(message.value(QStringLiteral("normalize")).toBool());
         }
     } // joins the voice threads before the models go away
     return code;

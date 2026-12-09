@@ -69,13 +69,30 @@ ColumnLayout {
                 onClicked: veyra.openAudioDialog()
             }
         }
+    }
+    VEyebrow {
+        visible: (veyra.liveTranslation || null) !== null
+        text: qsTr("实时翻译")
+    }
+    VGroup {
+        visible: (veyra.liveTranslation || null) !== null
         VRow {
-            visible: (veyra.liveTranslation || null) !== null
-            label: qsTr("实时翻译")
-            VButton {
-                objectName: "pro-live-translation"
-                text: qsTr("实时翻译设置…")
-                onClicked: audioCol.requestDialog("translation")
+            label: qsTr("实时翻译（语音 / 画面文字 OCR）")
+            RowLayout {
+                spacing: 10
+                VButton {
+                    objectName: "pro-live-translation"
+                    text: qsTr("实时翻译设置…")
+                    onClicked: audioCol.requestDialog("translation")
+                }
+                // Same switch as the dialog's 启用实时翻译.
+                VSwitch {
+                    objectName: "pro-live-translation-enabled"
+                    Layout.alignment: Qt.AlignVCenter
+                    enabled: veyra.liveTranslation ? veyra.liveTranslation.supported : false
+                    checked: veyra.liveTranslation ? veyra.liveTranslation.enabled : false
+                    onToggled: value => { veyra.liveTranslation.enabled = value }
+                }
             }
         }
     }

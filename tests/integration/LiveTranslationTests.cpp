@@ -452,6 +452,63 @@ void voiceKeyChecks() {
           tune.style < 0, "voice tuning goes through the key and back");
     parseVoiceKey(L"#pitch=9&rate=abc", tune);
     check(tune.pitch == 1.5 && tune.rate == 0.5, "tuning out of range is clamped");
+    const auto loud = voiceKey(L"paul", {1.0, 1.0, -1.0, -1.0, 2.5});
+    check(loud == L"paul#gain=2.50" && parseVoiceKey(loud, tune) == L"paul" && std::abs(tune.gain - 2.5) < 1e-9,
+          "a character's volume goes through the key and back");
+    parseVoiceKey(L"paul#gain=9", tune);
+    check(tune.gain == 5.0, "a character's volume stops at 500 %");
+}
+
+// 16-bit mono 22.05 kHz: a tone at the given peak with a pause in the middle.
+std::vector<uint8_t> speechFormat() {
+    std::vector<uint8_t> format(18, 0);
+    const auto put16 = [&](size_t at, uint16_t v) { std::memcpy(format.data() + at, &v, 2); };
+    const auto put32 = [&](size_t at, uint32_t v) { std::memcpy(format.data() + at, &v, 4); };
+    put16(0, 1); put16(2, 1); put32(4, 22050); put32(8, 44100); put16(12, 2); put16(14, 16);
+    return format;
+}
+std::vector<uint8_t> tone(double peak) {
+    std::vector<uint8_t> pcm;
+    for (int i = 0; i < 22050; ++i) {
+        const bool pause = i > 8000 && i < 14000;
+        const auto s = int16_t(pause ? 0 : std::lround(peak * 32767.0 * std::sin(i * 0.05)));
+        pcm.push_back(uint8_t(s & 0xff));
+        pcm.push_back(uint8_t((s >> 8) & 0xff));
+    }
+    return pcm;
+}
+
+void speechLevelChecks() {
+    using namespace veyra::ui;
+    const auto format = speechFormat();
+    auto quiet = tone(0.05), loud = tone(0.5);
+    const auto quietDb = speechlevel::loudnessDb(format, quiet.data(), quiet.size());
+    const auto loudDb = speechlevel::loudnessDb(format, loud.data(), loud.size());
+    // A sine at peak p has power p^2/2; the pause does not lower the level.
+    check(quietDb && std::abs(*quietDb - 20 * std::log10(0.05 / std::sqrt(2.0))) < 0.5 &&
+          loudDb && std::abs(*loudDb - 20 * std::log10(0.5 / std::sqrt(2.0))) < 0.5,
+          "speech loudness ignores pauses");
+    std::vector<uint8_t> silence(4000, 0);
+    check(!speechlevel::loudnessDb(format, silence.data(), silence.size()), "silence has no loudness");
+    check(speechlevel::normalizeGain(-40.0) == 4.0f && speechlevel::normalizeGain(0.0) == 0.5f &&
+          std::abs(speechlevel::normalizeGain(speechlevel::kTargetDb) - 1.0f) < 1e-4f,
+          "levelling gain stays within -6..+12 dB");
+    // Levelled, a quiet voice comes out as loud as a loud one (within the gain range).
+    auto medium = tone(0.2); // -17 dBFS: inside the gain range
+    const auto mediumDb = speechlevel::loudnessDb(format, medium.data(), medium.size());
+    speechlevel::applyGain(format, medium.data(), medium.size(), speechlevel::normalizeGain(*mediumDb));
+    const auto levelled = speechlevel::loudnessDb(format, medium.data(), medium.size());
+    check(levelled && std::abs(*levelled - speechlevel::kTargetDb) < 0.6, "a voice is brought to the target level");
+    // Far above full scale, peaks bend under it instead of wrapping around.
+    auto hot = tone(0.9);
+    speechlevel::applyGain(format, hot.data(), hot.size(), 4.0f);
+    int16_t peak = 0;
+    for (size_t i = 0; i + 1 < hot.size(); i += 2) {
+        int16_t s;
+        std::memcpy(&s, hot.data() + i, 2);
+        peak = std::max<int16_t>(peak, int16_t(std::abs(int(s)) > 32767 ? 32767 : std::abs(int(s))));
+    }
+    check(peak <= 32767 && peak > 30000, "amplified peaks stay under full scale");
 }
 
 void genderChecks() {
@@ -799,6 +856,7 @@ int main(int argc, char** argv) {
     const auto root = args.at(1);
     speakerSplitChecks();
     voiceKeyChecks();
+    speechLevelChecks();
     genderChecks();
     voiceOnlyChecks(QDir(root).filePath(QStringLiteral("voice-only")));
     screenChecks(QDir(root).filePath(QStringLiteral("screen")));
