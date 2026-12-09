@@ -171,6 +171,8 @@ DialogLayer {
         ((chars.modelInstalled && useVeyraAudio) || voiceOnly)
 
     DialogGroup {
+        // Room under the dialog title.
+        Layout.topMargin: 8
         VRow {
             label: qsTr("启用实时翻译")
             hintBelow: true
@@ -1029,6 +1031,7 @@ DialogLayer {
                         spacing: 8
                         VButton {
                             objectName: "live-translation-voice-play-" + voiceRow.index
+                            Layout.alignment: Qt.AlignTop
                             icon: true
                             readonly property bool previewing: root.chars.previewRow === voiceRow.index
                                 && root.chars.previewVoiceId === ""
@@ -1040,6 +1043,7 @@ DialogLayer {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignTop
                             spacing: 2
                             DialogTextField {
                                 Layout.fillWidth: true
@@ -1082,7 +1086,8 @@ DialogLayer {
                             Layout.alignment: Qt.AlignTop
                             spacing: 4
                             VSelect {
-                                implicitWidth: 170
+                                implicitWidth: 200
+                                singleLine: true
                                 // The voice being tried shows a stop button instead of play.
                                 options: root.chars.previewRow !== voiceRow.index ? root.filteredVoiceChoices
                                     : root.filteredVoiceChoices.map(o => o.id === root.chars.previewVoiceId
@@ -1109,8 +1114,8 @@ DialogLayer {
                             VSelect {
                                 id: genderSelect
                                 objectName: "live-translation-voice-gender-" + voiceRow.index
-                                // Narrow for a symbol; as wide as the text when "Automatic" shows.
-                                implicitWidth: voiceRow.genderSet === 0 ? Math.ceil(autoMetrics.advanceWidth) + 48 : 58
+                                // The same width on every row (wide enough for "Automatic ♂") so the columns line up.
+                                implicitWidth: Math.ceil(autoMetrics.advanceWidth) + 48
                                 readonly property string autoLabel: qsTr("自动") + (voiceRow.gender === 1 ? " ♂"
                                     : voiceRow.gender === 2 ? " ♀" : "")
                                 TextMetrics {
@@ -1118,7 +1123,7 @@ DialogLayer {
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fsBody
                                     font.weight: Font.Medium
-                                    text: genderSelect.autoLabel
+                                    text: qsTr("自动") + " ♂"
                                 }
                                 readonly property color maleColor: Theme.light ? "#2563EB" : "#60A5FA"
                                 readonly property color femaleColor: Theme.light ? "#DB2777" : "#F472B6"
@@ -1135,6 +1140,7 @@ DialogLayer {
                             Layout.alignment: Qt.AlignTop
                             spacing: 4
                             VButton {
+                                id: tuneButton
                                 objectName: "live-translation-voice-tune-" + voiceRow.index
                                 icon: true
                                 ghost: !voiceRow.tuneOpen && !voiceRow.tuned
@@ -1142,38 +1148,48 @@ DialogLayer {
                                 tip: qsTr("调整这个语音")
                                 onClicked: voiceRow.tuneOpen = !voiceRow.tuneOpen
                             }
-                            VButton {
-                                objectName: "live-translation-voice-clone-" + voiceRow.index
-                                visible: root.elevenEngine && voiceRow.named && voiceRow.cloneState !== 3
-                                    && (voiceRow.cloneState === 2 || voiceRow.cloneSeconds >= 10)
-                                icon: true
-                                ghost: true
-                                iconName: "wand"
-                                enabled: voiceRow.cloneState !== 2
-                                opacity: enabled ? 1 : 0.4
-                                tip: qsTr("现在用已听到的 %1 秒录音克隆这个角色的声音（上传到 ElevenLabs）")
-                                        .arg(Math.round(voiceRow.cloneSeconds))
-                                onClicked: root.chars.cloneVoice(voiceRow.index)
-                            }
-                            VButton {
-                                objectName: "live-translation-voice-reclone-" + voiceRow.index
-                                visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
-                                icon: true
-                                ghost: voiceRow.cloneState !== 5
-                                iconName: "refresh"
-                                tip: voiceRow.cloneState === 5
-                                    ? qsTr("取消重新克隆（继续使用现在的克隆声音）")
-                                    : qsTr("用更多录音重新克隆：收集 %1 秒新录音后替换现在的克隆声音").arg(root.chars.cloneSeconds)
-                                onClicked: root.chars.recloneVoice(voiceRow.index)
-                            }
-                            VButton {
-                                objectName: "live-translation-voice-unclone-" + voiceRow.index
-                                visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
-                                icon: true
-                                ghost: true
-                                iconName: "unlink"
-                                tip: qsTr("删除克隆的声音（同时从 ElevenLabs 账户删除）")
-                                onClicked: root.chars.forgetClone(voiceRow.index)
+                            // Room for two clone actions on every row, so delete stays in one column.
+                            Item {
+                                visible: root.elevenEngine
+                                implicitWidth: 2 * tuneButton.implicitWidth + 4
+                                implicitHeight: cloneRow.implicitHeight
+                                RowLayout {
+                                    id: cloneRow
+                                    spacing: 4
+                                    VButton {
+                                        objectName: "live-translation-voice-clone-" + voiceRow.index
+                                        visible: root.elevenEngine && voiceRow.named && voiceRow.cloneState !== 3
+                                            && (voiceRow.cloneState === 2 || voiceRow.cloneSeconds >= 10)
+                                        icon: true
+                                        ghost: true
+                                        iconName: "wand"
+                                        enabled: voiceRow.cloneState !== 2
+                                        opacity: enabled ? 1 : 0.4
+                                        tip: qsTr("现在用已听到的 %1 秒录音克隆这个角色的声音（上传到 ElevenLabs）")
+                                                .arg(Math.round(voiceRow.cloneSeconds))
+                                        onClicked: root.chars.cloneVoice(voiceRow.index)
+                                    }
+                                    VButton {
+                                        objectName: "live-translation-voice-reclone-" + voiceRow.index
+                                        visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
+                                        icon: true
+                                        ghost: voiceRow.cloneState !== 5
+                                        iconName: "refresh"
+                                        tip: voiceRow.cloneState === 5
+                                            ? qsTr("取消重新克隆（继续使用现在的克隆声音）")
+                                            : qsTr("用更多录音重新克隆：收集 %1 秒新录音后替换现在的克隆声音").arg(root.chars.cloneSeconds)
+                                        onClicked: root.chars.recloneVoice(voiceRow.index)
+                                    }
+                                    VButton {
+                                        objectName: "live-translation-voice-unclone-" + voiceRow.index
+                                        visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
+                                        icon: true
+                                        ghost: true
+                                        iconName: "unlink"
+                                        tip: qsTr("删除克隆的声音（同时从 ElevenLabs 账户删除）")
+                                        onClicked: root.chars.forgetClone(voiceRow.index)
+                                    }
+                                }
                             }
                             VButton {
                                 icon: true

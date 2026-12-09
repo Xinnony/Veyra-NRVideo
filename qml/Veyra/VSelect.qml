@@ -6,7 +6,9 @@ Rectangle {
     id: sel
     property string value: ""
     property string displayValue: value
-    readonly property bool compactLabel: displayValue !== value
+    // One line, elided (the whole name in the tooltip), so rows of selects line up.
+    property bool singleLine: false
+    readonly property bool compactLabel: displayValue !== value || singleLine
     readonly property var selectedOption: options.find(o => o.label === value) || ({})
     readonly property color valueColor: selectedOption.textColor ? selectedOption.textColor
                                        : selectedOption.danger === true ? Theme.err
