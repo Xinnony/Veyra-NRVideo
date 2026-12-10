@@ -807,8 +807,14 @@ DialogLayer {
                 RowLayout {
                     VSelect {
                         implicitWidth: 230
-                        options: root.chars ? root.withBadges(root.chars.elevenVoices) : []
+                        // Each voice can be heard from the list; the one playing shows stop.
+                        options: !root.chars ? [] : root.withBadges(root.chars.elevenVoices).map(o =>
+                            root.chars.previewRow === -1 && root.chars.previewVoiceId === o.id
+                                ? Object.assign({}, o, {action: "stop", actionTip: qsTr("停止"), actionActive: true}) : o)
                         value: root.chars ? root.languageLabel(options, root.chars.elevenDefaultVoice) : ""
+                        optionAction: "play"
+                        optionActionTip: qsTr("用这个语音试听")
+                        onOptionActionTriggered: id => root.chars.previewListVoice(id)
                         onPicked: id => { root.chars.elevenDefaultVoice = id }
                     }
                     VButton {
@@ -1014,6 +1020,7 @@ DialogLayer {
                     required property real stability
                     required property real style
                     required property real gain
+                    required property string remixedVoice
                     required property int cloneState
                     required property int cloneClips
                     required property real cloneSeconds
@@ -1278,6 +1285,72 @@ DialogLayer {
                                     valueFromModel: true
                                     value: voiceRow.gain
                                     onMoved: value => root.chars.setGain(voiceRow.index, value)
+                                }
+                            }
+                            // ElevenLabs: another accent for a cloned voice (Voice Remixing).
+                            VRow {
+                                id: accentRow
+                                readonly property bool remixing: root.chars.remixRow === voiceRow.index
+                                visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5
+                                                               || voiceRow.remixedVoice.length > 0)
+                                label: qsTr("口音")
+                                tip: qsTr("用 ElevenLabs 语音重混，按描述生成这个克隆声音的新版本（同样的音色，不同的口音）。试听后选一个保存为新语音；会消耗少量额度，朗读时不增加延迟。")
+                                hintBelow: true
+                                hint: qsTr("描述想要的口音（英文效果最好）")
+                                RowLayout {
+                                    spacing: 6
+                                    DialogTextField {
+                                        id: accentField
+                                        implicitWidth: 260
+                                        text: root.chars.defaultAccent
+                                    }
+                                    VButton {
+                                        objectName: "live-translation-voice-accent-" + voiceRow.index
+                                        text: accentRow.remixing && root.chars.remixBusy ? qsTr("生成中…") : qsTr("更换口音")
+                                        enabled: !root.chars.remixBusy && accentField.text.trim().length > 0
+                                        opacity: enabled ? 1 : 0.5
+                                        onClicked: root.chars.remixAccent(voiceRow.index, accentField.text)
+                                    }
+                                }
+                            }
+                            // The versions made: hear each, keep one.
+                            ColumnLayout {
+                                visible: accentRow.visible && accentRow.remixing && root.chars.remixPreviews.length > 0
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: 4
+                                spacing: 4
+                                Repeater {
+                                    model: accentRow.remixing ? root.chars.remixPreviews : []
+                                    RowLayout {
+                                        id: versionRow
+                                        required property int index
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        VButton {
+                                            icon: true
+                                            iconName: root.chars.remixPlaying === versionRow.index ? "stop" : "play"
+                                            tip: root.chars.remixPlaying === versionRow.index ? qsTr("停止") : qsTr("试听")
+                                            onClicked: root.chars.playRemixPreview(versionRow.index)
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: qsTr("版本 %1 · %2 秒").arg(versionRow.index + 1).arg(versionRow.modelData.seconds.toFixed(1))
+                                            color: Theme.t2
+                                            font.family: Theme.fontUi
+                                            font.pixelSize: Theme.fsBody
+                                        }
+                                        VButton {
+                                            text: qsTr("使用这个")
+                                            enabled: !root.chars.remixBusy
+                                            onClicked: root.chars.useRemixPreview(versionRow.index)
+                                        }
+                                    }
+                                }
+                                VButton {
+                                    text: qsTr("取消")
+                                    ghost: true
+                                    onClicked: root.chars.cancelRemix()
                                 }
                             }
                             RowLayout {

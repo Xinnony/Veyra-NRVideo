@@ -171,6 +171,7 @@ QVariant VoiceListModel::data(const QModelIndex& index, int role) const {
     case CloneClips: return int(v.cloneClips.size());
     case CloneSeconds: return double(v.cloneSamples) / double(asr::sampleRate);
     case Gain: return v.gain;
+    case RemixedVoice: return v.remixedVoice;
     default: return {};
     }
 }
@@ -181,7 +182,8 @@ QHash<int, QByteArray> VoiceListModel::roleNames() const {
             {Seconds, "seconds"}, {Current, "current"}, {Playing, "playing"}, {LastLine, "lastLine"},
             {Gender, "gender"}, {GenderSet, "genderSet"}, {Pitch, "pitch"}, {Rate, "rate"},
             {Stability, "stability"}, {Style, "style"}, {PiperVoice, "piperVoice"},
-            {CloneState, "cloneState"}, {CloneClips, "cloneClips"}, {CloneSeconds, "cloneSeconds"}, {Gain, "gain"}};
+            {CloneState, "cloneState"}, {CloneClips, "cloneClips"}, {CloneSeconds, "cloneSeconds"}, {Gain, "gain"},
+            {RemixedVoice, "remixedVoice"}};
 }
 
 // --- voices -----------------------------------------------------------------
@@ -209,8 +211,13 @@ CharacterVoices::CharacterVoices(const QString& dataDirectory, QObject* parent)
         // thread joined) before this object, so the queued call finds it alive
         // or is discarded with it.
         [this](bool speaking) {
-            QMetaObject::invokeMethod(this, [this, speaking] { setPlaying(speaking ? pendingPlayId_ : -1); },
-                                      Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, speaking] {
+                setPlaying(speaking ? pendingPlayId_ : -1);
+                if (!speaking && remixPlaying_ >= 0) {
+                    remixPlaying_ = -1;
+                    emit remixChanged();
+                }
+            }, Qt::QueuedConnection);
         });
 }
 
@@ -255,6 +262,7 @@ void CharacterVoices::load() {
         v.elevenVoice = object.value(QStringLiteral("elevenVoice")).toString().left(64);
         v.piperVoice = object.value(QStringLiteral("piperVoice")).toString().left(32);
         v.clonedVoice = object.value(QStringLiteral("clonedVoice")).toString().left(64);
+        v.remixedVoice = object.value(QStringLiteral("remixedVoice")).toString().left(64);
         for (const auto& value : object.value(QStringLiteral("embedding")).toArray()) v.embedding.push_back(float(value.toDouble()));
         normalize(v.embedding);
         // A key with tuning ("id#pitch=0.85", from the first automatic voices) becomes id + tuning.
@@ -290,7 +298,7 @@ void CharacterVoices::save() const {
                                 {"male", std::round(v.male * 100.0) / 100.0}, {"female", std::round(v.female * 100.0) / 100.0},
                                 {"autoVoice", v.autoVoice}, {"pitch", v.pitch}, {"rate", v.rate},
                                 {"stability", v.stability}, {"style", v.style}, {"gain", v.gain}, {"piperVoice", v.piperVoice},
-                                {"clonedVoice", v.clonedVoice}});
+                                {"clonedVoice", v.clonedVoice}, {"remixedVoice", v.remixedVoice}});
     }
     QSaveFile file(file_);
     if (!file.open(QIODevice::WriteOnly)) return;
@@ -634,6 +642,7 @@ void CharacterVoices::renameVoice(int row, const QString& name) {
             into.clonedVoice = from.clonedVoice;
             if (!into.clonedVoice.isEmpty()) into.elevenVoice = into.clonedVoice;
         }
+        if (into.remixedVoice.isEmpty()) into.remixedVoice = from.remixedVoice;
         for (auto& c : from.cloneClips) {
             into.cloneSamples += c.size();
             into.cloneClips.push_back(std::move(c));
@@ -845,15 +854,29 @@ void CharacterVoices::previewVoice(int row) {
     previewOf(voices_[size_t(row)]);
 }
 
+void CharacterVoices::previewListVoice(const QString& voiceId) {
+    if (voiceId.isEmpty()) return;
+    if (previewId_ == kListPreview && previewVoice_ == voiceId) {
+        stopPreview();
+        return;
+    }
+    // A character of its own: the voice reads a sample with its name.
+    Voice v;
+    v.id = kListPreview;
+    v.name = elevenVoiceName(voiceId);
+    v.windowsVoice = v.elevenVoice = v.piperVoice = voiceId.left(512);
+    previewOf(v, voiceId);
+}
+
 void CharacterVoices::stopPreview() {
-    if (previewId_ < 0) return;
+    if (previewId_ == -1) return;
     endPreview();
     emit stopSpeechRequested();
 }
 
 void CharacterVoices::endPreview() {
     previewGuard_.stop();
-    if (previewId_ < 0) return;
+    if (previewId_ == -1) return;
     previewId_ = -1;
     previewVoice_.clear();
     previewStarted_ = false;
@@ -861,7 +884,7 @@ void CharacterVoices::endPreview() {
 }
 
 void CharacterVoices::voiceSpeaking(bool speaking) {
-    if (previewId_ < 0) return;
+    if (previewId_ == -1) return;
     if (speaking) previewStarted_ = true;
     else if (previewStarted_) endPreview();
 }
@@ -1407,6 +1430,171 @@ void CharacterVoices::recloneVoice(int row) {
     elevenStatus_ = v.reclone ? tr("正在为 %1 收集 %2 秒新录音，之后重新克隆").arg(v.name).arg(cloneSeconds_) : QString{};
     refreshRow(row);
     emit changed();
+}
+
+QString CharacterVoices::defaultAccent() const {
+    // Prompts work best in English; the language is the one the voices read.
+    const auto primary = language_.section(u'-', 0, 0).toLower();
+    const auto name = primary == u"fr" ? QStringLiteral("French from France (Paris), standard metropolitan French")
+                    : primary == u"es" ? QStringLiteral("Spanish from Spain, standard Castilian")
+                    : primary == u"de" ? QStringLiteral("German from Germany, standard High German")
+                    : primary == u"it" ? QStringLiteral("Italian from Italy, standard Italian")
+                    : primary == u"pt" ? QStringLiteral("Brazilian Portuguese, standard accent")
+                    : primary == u"ja" ? QStringLiteral("Japanese, standard Tokyo accent")
+                    : primary == u"zh" ? QStringLiteral("Mandarin Chinese, standard accent")
+                    : QStringLiteral("American English, neutral accent");
+    return QStringLiteral("Native speaker of %1. Same voice, no foreign accent.").arg(name);
+}
+
+QVariantList CharacterVoices::remixPreviews() const {
+    QVariantList out;
+    for (const auto& r : remixVersions_) out.append(QVariantMap{{QStringLiteral("seconds"), r.seconds}});
+    return out;
+}
+
+void CharacterVoices::cancelRemix() {
+    if (remixPlaying_ >= 0) player_->cancel();
+    remixId_ = -1;
+    remixBusy_ = false;
+    remixVersions_.clear();
+    remixPlaying_ = -1;
+    emit remixChanged();
+}
+
+void CharacterVoices::remixAccent(int row, const QString& accent) {
+    if (row < 0 || size_t(row) >= voices_.size() || remixBusy_) return;
+    const auto& v = voices_[size_t(row)];
+    // The original clone carries the timbre best; a remix is made from it.
+    const auto source = !v.clonedVoice.isEmpty() ? v.clonedVoice : v.remixedVoice;
+    const auto description = accent.trimmed().left(500);
+    if (elevenKey_.empty() || !validElevenId(source) || description.isEmpty()) return;
+    cancelRemix();
+    remixId_ = v.id;
+    remixBusy_ = true;
+    remixAccent_ = description;
+    const auto who = label(v);
+    // A sentence in the language read (100..1000 characters), else ElevenLabs writes one.
+    QJsonObject body{{"voice_description", description}};
+    if (language_.section(u'-', 0, 0).compare(u"fr", Qt::CaseInsensitive) == 0)
+        body.insert(QStringLiteral("text"), QStringLiteral(
+            "Bonjour, c'est %1. Voici ma voix avec un nouvel accent. Dis-moi si elle te plaît, "
+            "ou si tu préfères qu'on en essaie une autre version.").arg(who));
+    else
+        body.insert(QStringLiteral("auto_generate_text"), true);
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.elevenlabs.io/v1/text-to-voice/%1/remix?output_format=pcm_16000")
+                                     .arg(source)));
+    request.setRawHeader("xi-api-key", QByteArray::fromStdString(elevenKey_));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setTransferTimeout(120000);
+    auto* reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    elevenStatus_ = tr("正在为 %1 生成新口音…").arg(who);
+    log::info("live-voice", "elevenlabs remix start");
+    emit remixChanged();
+    emit changed();
+    const int id = v.id;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id, who] {
+        reply->deleteLater();
+        if (remixId_ != id || !remixBusy_) return; // cancelled meanwhile
+        remixBusy_ = false;
+        const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto previews = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("previews")).toArray();
+        for (const auto& item : previews) {
+            const auto o = item.toObject();
+            const auto generated = o.value(QStringLiteral("generated_voice_id")).toString();
+            const auto audio = QByteArray::fromBase64(o.value(QStringLiteral("audio_base_64")).toString().toLatin1());
+            // Asked as raw 16 kHz PCM; anything else (mp3) would play as noise.
+            const auto media = o.value(QStringLiteral("media_type")).toString();
+            if (!media.isEmpty() && !media.contains(u"pcm", Qt::CaseInsensitive) && !media.contains(u"raw", Qt::CaseInsensitive)) {
+                log::warn("live-voice", std::format("elevenlabs remix media={}", media.left(32).toStdString()));
+                continue;
+            }
+            if (!validElevenId(generated) || audio.size() < 2) continue;
+            RemixVersion r;
+            r.generatedId = generated;
+            r.pcm.resize(size_t(audio.size() / 2));
+            std::memcpy(r.pcm.data(), audio.constData(), r.pcm.size() * 2);
+            r.seconds = double(r.pcm.size()) / double(asr::sampleRate);
+            remixVersions_.push_back(std::move(r));
+        }
+        if (code != 200 || remixVersions_.empty()) {
+            // The body may echo request details; log the status only.
+            log::warn("live-voice", std::format("elevenlabs remix http={} network={}", code, int(reply->error())));
+            elevenStatus_ = tr("生成新口音失败（HTTP %1）").arg(code);
+            remixId_ = -1;
+        } else {
+            elevenStatus_ = tr("已为 %1 生成 %2 个版本：试听后选择一个").arg(who).arg(remixVersions_.size());
+        }
+        emit remixChanged();
+        emit changed();
+    });
+}
+
+void CharacterVoices::playRemixPreview(int index) {
+    if (index < 0 || size_t(index) >= remixVersions_.size()) return;
+    player_->cancel();
+    if (remixPlaying_ == index) {
+        remixPlaying_ = -1;
+        emit remixChanged();
+        return;
+    }
+    {
+        std::lock_guard lock(clipSlot_->mutex);
+        clipSlot_->pcm = remixVersions_[size_t(index)].pcm;
+    }
+    pendingPlayId_ = -1;
+    remixPlaying_ = index;
+    player_->speak(L"clip");
+    emit remixChanged();
+}
+
+void CharacterVoices::useRemixPreview(int index) {
+    const int row = rowOf(remixId_);
+    if (row < 0 || remixBusy_ || index < 0 || size_t(index) >= remixVersions_.size()) return;
+    const auto& v = voices_[size_t(row)];
+    const auto who = label(v);
+    const auto name = (clonePrefix + who + QStringLiteral(" (") + remixAccent_.left(40) + QStringLiteral(")")).left(100);
+    QJsonObject body{{"voice_name", name}, {"voice_description", remixAccent_},
+                     {"generated_voice_id", remixVersions_[size_t(index)].generatedId}};
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.elevenlabs.io/v1/text-to-voice")));
+    request.setRawHeader("xi-api-key", QByteArray::fromStdString(elevenKey_));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setTransferTimeout(60000);
+    auto* reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    remixBusy_ = true;
+    elevenStatus_ = tr("正在保存 %1 的新声音…").arg(who);
+    emit remixChanged();
+    emit changed();
+    const int id = v.id;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id, who] {
+        reply->deleteLater();
+        const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto voiceId = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("voice_id")).toString();
+        const int row = rowOf(id);
+        if (code != 200 || !validElevenId(voiceId)) {
+            log::warn("live-voice", std::format("elevenlabs remix save http={} network={}", code, int(reply->error())));
+            elevenStatus_ = tr("保存新声音失败（HTTP %1）").arg(code);
+            if (remixId_ == id) remixBusy_ = false;
+            emit remixChanged();
+            emit changed();
+            return;
+        }
+        if (row >= 0) {
+            // The new voice reads the character; an earlier remix leaves the account.
+            auto& v = voices_[size_t(row)];
+            const auto old = v.remixedVoice != voiceId ? v.remixedVoice : QString{};
+            v.remixedVoice = voiceId;
+            v.elevenVoice = voiceId;
+            v.autoVoice = false;
+            if (!old.isEmpty()) deleteRemoteVoice(old);
+            refreshRow(row);
+            save();
+        }
+        elevenStatus_ = tr("%1 现在用新口音的声音朗读").arg(who);
+        log::info("live-voice", "elevenlabs remix saved");
+        if (remixId_ == id) cancelRemix();
+        refreshElevenVoices();
+        emit changed();
+    });
 }
 
 void CharacterVoices::deleteRemoteVoice(const QString& voiceId) {

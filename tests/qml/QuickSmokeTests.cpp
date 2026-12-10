@@ -197,6 +197,11 @@ QtObject {
             property bool lastNew: false
             property int previewRow: -1
             property string previewVoiceId: ""
+            property int remixRow: -1
+            property bool remixBusy: false
+            property var remixPreviews: []
+            property int remixPlaying: -1
+            property string defaultAccent: ""
             property bool lastLineAvailable: true
             property int threshold: 50
             property var windowsVoices: [{id: "", label: "默认"}, {id: "paul", label: "Paul"}]
@@ -207,8 +212,8 @@ QtObject {
             property int played: -1
             property string renamed: ""
             property ListModel voices: ListModel {
-                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0; gain: 1.0; piperVoice: "" }
-                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0; gain: 1.0; piperVoice: "" }
+                ListElement { label: "Jason"; name: "Jason"; named: true; samples: 4; windowsVoice: "paul"; elevenVoice: ""; hasClip: true; seconds: 2.5; current: true; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0; gain: 1.0; remixedVoice: ""; piperVoice: "" }
+                ListElement { label: "声音 2"; name: ""; named: false; samples: 1; windowsVoice: ""; elevenVoice: ""; hasClip: true; seconds: 1.4; current: false; playing: false; lastLine: ""; gender: 1; genderSet: 0; pitch: 1.0; rate: 1.0; stability: -1.0; style: -1.0; gain: 1.0; remixedVoice: ""; piperVoice: "" }
             }
             function playVoice(row) { played = row }
             function renameVoice(row, value) { renamed = value }
@@ -219,6 +224,11 @@ QtObject {
             function setTune(row, p, r, s, st) {}
             function setGain(row, g) {}
             function stopPreview() {}
+            function previewListVoice(id) {}
+            function remixAccent(row, accent) {}
+            function playRemixPreview(i) {}
+            function useRemixPreview(i) {}
+            function cancelRemix() {}
             function setPiperVoice(row, id) {}
             function previewVoiceAs(row, id) {}
             property var piperVoices: [{id: "", label: ""}, {id: "siwis", label: "Siwis", gender: 2, languages: ["fr"]}]

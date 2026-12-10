@@ -1431,6 +1431,20 @@
    "tr": "%1 Veyra'ya enjekte edilmiş"
   },
   {
+   "zh": "%1 现在用新口音的声音朗读",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "%1 現在用新口音的聲音朗讀",
+   "en": "%1 now reads with the new accent",
+   "ja": "%1 は新しいアクセントの声で読み上げます",
+   "ko": "%1은(는) 이제 새 억양으로 읽습니다",
+   "es": "%1 ahora lee con el nuevo acento",
+   "fr": "%1 lit maintenant avec le nouvel accent",
+   "de": "%1 liest jetzt mit dem neuen Akzent",
+   "pt-BR": "%1 agora lê com o novo sotaque",
+   "ru": "%1 теперь читает с новым акцентом",
+   "tr": "%1 artık yeni aksanla okuyor"
+  },
+  {
    "zh": "%1 的录音太少（至少需要 10 秒）",
    "src": "src/ui/CharacterVoices.cpp",
    "zh-TW": "%1 的錄音太少（至少需要 10 秒）",
@@ -14573,6 +14587,20 @@
    "tr": "Talimatlar"
   },
   {
+   "zh": "使用这个",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "使用這個",
+   "en": "Use this one",
+   "ja": "これを使う",
+   "ko": "이것 사용",
+   "es": "Usar esta",
+   "fr": "Utiliser celle-ci",
+   "de": "Diese verwenden",
+   "pt-BR": "Usar esta",
+   "ru": "Использовать",
+   "tr": "Bunu kullan"
+  },
+  {
    "zh": "使用键鼠前请先关闭直连 Xbox 主机的实体手柄，电脑端无需插手柄；若游戏内无响应，连接后点击「重新挂载手柄」。",
    "src": "qml/ControllerConnectionPage.qml",
    "zh-TW": "使用鍵鼠前請先關閉直連 Xbox 主機的實體手把，電腦端無需插手把；若遊戲內無回應，連線後點擊「重新掛載手把」。",
@@ -14808,6 +14836,20 @@
    "pt-BR": "Gravar o erro; a reprodução é mantida e pode ser salva novamente",
    "ru": "Сохранить ошибку; воспроизведение сохранено и может быть сохранено снова",
    "tr": "Kaydetme hatası; oynatma sürüyor ve yeniden kaydedilebilir"
+  },
+  {
+   "zh": "保存新声音失败（HTTP %1）",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "儲存新聲音失敗（HTTP %1）",
+   "en": "Could not save the new voice (HTTP %1)",
+   "ja": "新しい音声を保存できませんでした（HTTP %1）",
+   "ko": "새 음성을 저장하지 못했습니다(HTTP %1)",
+   "es": "No se pudo guardar la nueva voz (HTTP %1)",
+   "fr": "Échec de l’enregistrement de la nouvelle voix (HTTP %1)",
+   "de": "Neue Stimme konnte nicht gespeichert werden (HTTP %1)",
+   "pt-BR": "Não foi possível salvar a nova voz (HTTP %1)",
+   "ru": "Не удалось сохранить новый голос (HTTP %1)",
+   "tr": "Yeni ses kaydedilemedi (HTTP %1)"
   },
   {
    "zh": "保存最近的画面和声音（%1）",
@@ -20548,6 +20590,20 @@
    "pt-BR": "Intensidade da camada residual ",
    "ru": "Интенсивность остаточного слоя ",
    "tr": "Yığın gücü "
+  },
+  {
+   "zh": "口音",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "口音",
+   "en": "Accent",
+   "ja": "アクセント",
+   "ko": "억양",
+   "es": "Acento",
+   "fr": "Accent",
+   "de": "Akzent",
+   "pt-BR": "Sotaque",
+   "ru": "Акцент",
+   "tr": "Aksan"
   },
   {
    "zh": "句子说完前先以斜体显示预览译文，说完后替换为最终译文。语音只朗读最终译文。",
@@ -27694,6 +27750,20 @@
    "pt-BR": "Ombro esquerdo",
    "ru": "Левый бампер",
    "tr": "Sol omuz düğmesi"
+  },
+  {
+   "zh": "已为 %1 生成 %2 个版本：试听后选择一个",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "已為 %1 產生 %2 個版本：試聽後選擇一個",
+   "en": "%2 versions made for %1: hear them and pick one",
+   "ja": "%1 のバージョンを %2 個作成しました。試聴して 1 つ選んでください",
+   "ko": "%1의 버전 %2개를 만들었습니다. 들어 보고 하나를 고르세요",
+   "es": "%2 versiones creadas para %1: escúchalas y elige una",
+   "fr": "%2 versions créées pour %1 : écoute-les et choisis-en une",
+   "de": "%2 Versionen für %1 erstellt: anhören und eine auswählen",
+   "pt-BR": "%2 versões criadas para %1: ouça e escolha uma",
+   "ru": "Для %1 создано версий: %2. Прослушайте и выберите одну",
+   "tr": "%1 için %2 sürüm oluşturuldu: dinleyip birini seçin"
   },
   {
    "zh": "已从上次位置 %1 继续",
@@ -36593,6 +36663,20 @@
    "tr": "Kontur"
   },
   {
+   "zh": "描述想要的口音（英文效果最好）",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "描述想要的口音（英文效果最好）",
+   "en": "Describe the accent you want (English works best)",
+   "ja": "ほしいアクセントを説明してください（英語がおすすめ）",
+   "ko": "원하는 억양을 설명하세요(영어가 가장 잘 됩니다)",
+   "es": "Describe el acento que quieres (en inglés funciona mejor)",
+   "fr": "Décris l’accent voulu (l’anglais marche le mieux)",
+   "de": "Beschreibe den gewünschten Akzent (Englisch funktioniert am besten)",
+   "pt-BR": "Descreva o sotaque desejado (em inglês funciona melhor)",
+   "ru": "Опишите нужный акцент (лучше на английском)",
+   "tr": "İstediğiniz aksanı tarif edin (İngilizce en iyi sonucu verir)"
+  },
+  {
    "zh": "提交",
    "src": "qml/Ps5LoginPinField.qml",
    "zh-TW": "提交",
@@ -41694,6 +41778,20 @@
    "tr": "Diğer Ses Ayarları…"
   },
   {
+   "zh": "更换口音",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "更換口音",
+   "en": "Change accent",
+   "ja": "アクセントを変更",
+   "ko": "억양 바꾸기",
+   "es": "Cambiar acento",
+   "fr": "Changer l’accent",
+   "de": "Akzent ändern",
+   "pt-BR": "Mudar sotaque",
+   "ru": "Сменить акцент",
+   "tr": "Aksanı değiştir"
+  },
+  {
    "zh": "更改…",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "更改…",
@@ -45106,6 +45204,34 @@
    "de": "Sammle %2 s neues Audio von %1, danach neu klonen",
    "pt-BR": "Reunindo %2 s de áudio novo de %1 para clonar de novo",
    "ru": "Сбор %2 с новой записи %1, затем повторное клонирование"
+  },
+  {
+   "zh": "正在为 %1 生成新口音…",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "正在為 %1 產生新口音…",
+   "en": "Making a new accent for %1…",
+   "ja": "%1 の新しいアクセントを生成しています…",
+   "ko": "%1의 새 억양을 만드는 중…",
+   "es": "Creando un nuevo acento para %1…",
+   "fr": "Création d’un nouvel accent pour %1…",
+   "de": "Neuer Akzent für %1 wird erstellt…",
+   "pt-BR": "Criando um novo sotaque para %1…",
+   "ru": "Создаётся новый акцент для %1…",
+   "tr": "%1 için yeni aksan oluşturuluyor…"
+  },
+  {
+   "zh": "正在保存 %1 的新声音…",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "正在儲存 %1 的新聲音…",
+   "en": "Saving %1's new voice…",
+   "ja": "%1 の新しい音声を保存しています…",
+   "ko": "%1의 새 음성을 저장하는 중…",
+   "es": "Guardando la nueva voz de %1…",
+   "fr": "Enregistrement de la nouvelle voix de %1…",
+   "de": "Neue Stimme von %1 wird gespeichert…",
+   "pt-BR": "Salvando a nova voz de %1…",
+   "ru": "Сохраняется новый голос %1…",
+   "tr": "%1 için yeni ses kaydediliyor…"
   },
   {
    "zh": "正在保存正式文件",
@@ -49161,6 +49287,20 @@
    "tr": "Sürüm "
   },
   {
+   "zh": "版本 %1 · %2 秒",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "版本 %1 · %2 秒",
+   "en": "Version %1 · %2 s",
+   "ja": "バージョン %1 · %2 秒",
+   "ko": "버전 %1 · %2초",
+   "es": "Versión %1 · %2 s",
+   "fr": "Version %1 · %2 s",
+   "de": "Version %1 · %2 s",
+   "pt-BR": "Versão %1 · %2 s",
+   "ru": "Версия %1 · %2 с",
+   "tr": "Sürüm %1 · %2 sn"
+  },
+  {
    "zh": "版本 · 分辨率 · 光流",
    "src": "qml/NrTuningWindow.qml",
    "zh-TW": "版本 · 解析度 · 光流",
@@ -49314,6 +49454,20 @@
    "tr": "Kehribar turuncusu"
   },
   {
+   "zh": "生成中…",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "產生中…",
+   "en": "Generating…",
+   "ja": "生成中…",
+   "ko": "생성 중…",
+   "es": "Generando…",
+   "fr": "Génération…",
+   "de": "Wird erstellt…",
+   "pt-BR": "Gerando…",
+   "ru": "Создание…",
+   "tr": "Oluşturuluyor…"
+  },
+  {
    "zh": "生成帧被跳过或丢弃（补帧没赶上）",
    "src": "src/ui/PerfDiagnostics.cpp",
    "zh-TW": "生成幀被跳過或丟棄（補幀沒趕上）",
@@ -49326,6 +49480,20 @@
    "pt-BR": "Quadros gerados pulados ou descartados (geração atrasada)",
    "ru": "Сгенерированные кадры пропущены или отброшены (интерполяция не успела)",
    "tr": "Üretilen kareler atlandı ya da atıldı (kare üretimi geride kaldı)"
+  },
+  {
+   "zh": "生成新口音失败（HTTP %1）",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "產生新口音失敗（HTTP %1）",
+   "en": "Could not make the new accent (HTTP %1)",
+   "ja": "新しいアクセントを生成できませんでした（HTTP %1）",
+   "ko": "새 억양을 만들지 못했습니다(HTTP %1)",
+   "es": "No se pudo crear el nuevo acento (HTTP %1)",
+   "fr": "Échec de la création du nouvel accent (HTTP %1)",
+   "de": "Neuer Akzent konnte nicht erstellt werden (HTTP %1)",
+   "pt-BR": "Não foi possível criar o novo sotaque (HTTP %1)",
+   "ru": "Не удалось создать новый акцент (HTTP %1)",
+   "tr": "Yeni aksan oluşturulamadı (HTTP %1)"
   },
   {
    "zh": "生效中",
@@ -49396,6 +49564,20 @@
    "pt-BR": "Activo: {} p / {} fps / {} / pedido {} Mbps · vídeo recebido {:.1f} Mbps",
    "ru": "Активно: {} p / {} fps / {} / запрошенный {} Мбит/с · видео получено {:.1f} Мбит/с",
    "tr": "Etkin: {}p / {} fps / {} / istenen {} Mbps · alınan video {:.1f} Mbps"
+  },
+  {
+   "zh": "用 ElevenLabs 语音重混，按描述生成这个克隆声音的新版本（同样的音色，不同的口音）。试听后选一个保存为新语音；会消耗少量额度，朗读时不增加延迟。",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "用 ElevenLabs 語音重混，依描述產生這個複製聲音的新版本（同樣的音色，不同的口音）。試聽後選一個儲存為新語音；會消耗少量額度，朗讀時不增加延遲。",
+   "en": "Uses ElevenLabs Voice Remixing to make new versions of this cloned voice from your description (same timbre, another accent). Hear them and keep one as a new voice; it costs a few credits and adds no delay when reading.",
+   "ja": "ElevenLabs のボイスリミックスで、説明に沿ってこのクローン音声の新しいバージョンを作ります（同じ声質で別のアクセント）。試聴して 1 つを新しい音声として保存します。少しクレジットを使いますが、読み上げの遅延は増えません。",
+   "ko": "ElevenLabs 보이스 리믹스로 설명에 맞춰 이 복제 음성의 새 버전을 만듭니다(같은 음색, 다른 억양). 들어 보고 하나를 새 음성으로 저장하세요. 크레딧이 조금 들지만 읽을 때 지연은 늘지 않습니다.",
+   "es": "Usa Voice Remixing de ElevenLabs para crear nuevas versiones de esta voz clonada según tu descripción (mismo timbre, otro acento). Escúchalas y guarda una como voz nueva; cuesta unos pocos créditos y no añade retraso al leer.",
+   "fr": "Utilise le Voice Remixing d’ElevenLabs pour créer de nouvelles versions de cette voix clonée selon ta description (même timbre, autre accent). Écoute-les et garde-en une comme nouvelle voix ; cela coûte quelques crédits et n’ajoute aucun délai à la lecture.",
+   "de": "Erstellt mit ElevenLabs Voice Remixing neue Versionen dieser geklonten Stimme nach deiner Beschreibung (gleiche Klangfarbe, anderer Akzent). Anhören und eine als neue Stimme behalten; kostet ein paar Credits und verzögert das Vorlesen nicht.",
+   "pt-BR": "Usa o Voice Remixing da ElevenLabs para criar novas versões desta voz clonada a partir da sua descrição (mesmo timbre, outro sotaque). Ouça e guarde uma como nova voz; custa alguns créditos e não adiciona atraso na leitura.",
+   "ru": "С помощью Voice Remixing от ElevenLabs создаёт новые версии этого клонированного голоса по вашему описанию (тот же тембр, другой акцент). Прослушайте и сохраните одну как новый голос; это стоит немного кредитов и не добавляет задержки при чтении.",
+   "tr": "ElevenLabs Voice Remixing ile bu klon sesin açıklamanıza göre yeni sürümlerini üretir (aynı tını, başka aksan). Dinleyip birini yeni ses olarak kaydedin; birkaç kredi harcar, okurken gecikme eklemez."
   },
   {
    "zh": "用 Windows 文字识别（OCR）读取画面上的字幕：采集卡、PS5 远程游玩、Xbox/电脑串流或视频。",

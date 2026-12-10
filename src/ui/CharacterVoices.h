@@ -35,7 +35,8 @@ class VoiceListModel final : public QAbstractListModel {
     Q_OBJECT
 public:
     enum Role { Label = Qt::UserRole + 1, Name, Named, Samples, WindowsVoice, ElevenVoice, HasClip, Seconds, Current, Playing, LastLine,
-                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice, CloneState, CloneClips, CloneSeconds, Gain };
+                Gender, GenderSet, Pitch, Rate, Stability, Style, PiperVoice, CloneState, CloneClips, CloneSeconds, Gain,
+                RemixedVoice };
     explicit VoiceListModel(const CharacterVoices& owner) : owner_(owner) {}
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -62,6 +63,15 @@ class CharacterVoices final : public QObject {
     // ("" = the character's own voice). Play buttons turn into stop buttons.
     Q_PROPERTY(int previewRow READ previewRow NOTIFY previewChanged)
     Q_PROPERTY(QString previewVoiceId READ previewVoiceId NOTIFY previewChanged)
+    // Accent change (ElevenLabs Voice Remixing): versions of a character's cloned
+    // voice with the accent described, to hear and keep one as a new voice.
+    // remixRow: the character (-1 = none); remixPreviews: [{ seconds }].
+    Q_PROPERTY(int remixRow READ remixRow NOTIFY remixChanged)
+    Q_PROPERTY(bool remixBusy READ remixBusy NOTIFY remixChanged)
+    Q_PROPERTY(QVariantList remixPreviews READ remixPreviews NOTIFY remixChanged)
+    Q_PROPERTY(int remixPlaying READ remixPlaying NOTIFY remixChanged)
+    // The accent asked for by default: a native speaker of the target language.
+    Q_PROPERTY(QString defaultAccent READ defaultAccent NOTIFY changed)
     Q_PROPERTY(int voiceCount READ voiceCount NOTIFY voicesChanged)
     Q_PROPERTY(int unnamedCount READ unnamedCount NOTIFY voicesChanged)
     // Last line heard: its voice label ("" = none) and similarity 0..1.
@@ -140,6 +150,9 @@ public:
     Q_INVOKABLE void previewVoice(int row);
     // The same with another voice id of the engine in use (trying voices in the list).
     Q_INVOKABLE void previewVoiceAs(int row, const QString& voiceId);
+    // A voice of the list on its own, without a character (default voice
+    // picker): previewRow stays -1 and previewVoiceId is that voice. Again = stop.
+    Q_INVOKABLE void previewListVoice(const QString& voiceId);
     // Stops the voice being tried.
     Q_INVOKABLE void stopPreview();
     int previewRow() const { return rowOf(previewId_); }
@@ -166,6 +179,18 @@ public:
     Q_INVOKABLE void recloneVoice(int row);
     // Deletes the cloned voice from the ElevenLabs account and picks a voice again.
     Q_INVOKABLE void forgetClone(int row);
+    // Makes versions of the character's cloned voice with this accent (a few credits).
+    Q_INVOKABLE void remixAccent(int row, const QString& accent);
+    // Plays a version; the one playing again stops it.
+    Q_INVOKABLE void playRemixPreview(int index);
+    // Keeps that version as a new voice and reads the character with it.
+    Q_INVOKABLE void useRemixPreview(int index);
+    Q_INVOKABLE void cancelRemix();
+    int remixRow() const { return rowOf(remixId_); }
+    bool remixBusy() const { return remixBusy_; }
+    QVariantList remixPreviews() const;
+    int remixPlaying() const { return remixPlaying_; }
+    QString defaultAccent() const;
     // Subtitle mode: the programme audio while a line of this name was on screen.
     void heardClip(const QString& name, const std::vector<float>& clip);
     // Audio is worth keeping: automatic cloning may still clone someone (or one
@@ -221,6 +246,7 @@ signals:
     // Read this line with these voice keys (play button of a subtitle voice).
     void previewRequested(const QString& text, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice);
     void previewChanged();
+    void remixChanged();
     // Silence the speech voices now (a preview was stopped).
     void stopSpeechRequested();
 
@@ -242,6 +268,7 @@ private:
         int assignedFor = -1;         // the gender they were picked for
         double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0, gain = 1.0; // VoiceTune
         QString clonedVoice;          // ElevenLabs voice_id cloned from this character
+        QString remixedVoice;         // ElevenLabs voice_id remixed from the clone (another accent)
         std::deque<std::vector<int16_t>> cloneClips; // recent usable lines, memory only, bounded
         size_t cloneSamples = 0;      // total samples in cloneClips
         bool cloning = false, cloneFailed = false, reclone = false;
@@ -301,10 +328,21 @@ private:
     double lastScore_ = 0.0;
     int threshold_ = 50;
     int nextId_ = 1, nextNumber_ = 1, currentId_ = -1, playingId_ = -1, pendingPlayId_ = -1;
-    int previewId_ = -1;           // character whose voice is being tried
+    static constexpr int kListPreview = -2; // previewId_ of a voice tried without a character
+    int previewId_ = -1;           // character whose voice is being tried (-1 = none)
     QString previewVoice_;         // the voice tried ("" = its own)
     bool previewStarted_ = false;  // its audio has started playing
     QTimer previewGuard_;          // a preview that never plays (synthesis failed) ends anyway
+    struct RemixVersion {
+        QString generatedId;          // ElevenLabs generated_voice_id
+        double seconds = 0;
+        std::vector<int16_t> pcm;     // 16 kHz mono, memory only
+    };
+    int remixId_ = -1;                // character being remixed
+    bool remixBusy_ = false;
+    QString remixAccent_;
+    std::vector<RemixVersion> remixVersions_;
+    int remixPlaying_ = -1;
     uint64_t heardCounter_ = 0;
     bool enabled_ = false, lastNew_ = false;
     std::shared_ptr<ClipSlot> clipSlot_;
