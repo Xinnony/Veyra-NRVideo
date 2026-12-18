@@ -127,3 +127,4 @@ SavePresetDialog 1.0 SavePresetDialog.qml
 ManagePresetsDialog 1.0 ManagePresetsDialog.qml
 TextRegionWindow 1.0 TextRegionWindow.qml
 VideoHudHost 1.0 VideoHudHost.qml
+ElevenUsageCard 1.0 ElevenUsageCard.qml

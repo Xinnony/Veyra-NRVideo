@@ -19,6 +19,39 @@ Item {
         id: statusLightFixture
         ProStatusLight { x: 900; y: 100; width: 205 }
     }
+
+    Component {
+        id: elevenUsageFixture
+        ElevenUsageCard {
+            x: 900; y: 900; width: 520
+            usage: ({known: true, busy: false, error: "", used: 12340, limit: 100000, left: 87660, fraction: 0.1234,
+                     session: 1234, sent: 856, reset: "03/01/2027", tier: "growing_business", invoice: "22.00 USD"})
+        }
+    }
+    TestCase {
+        name: "ElevenUsage"
+        when: windowShown
+        function test_usageCardShowsCreditsTilesAndStates() {
+            const card = createTemporaryObject(elevenUsageFixture, root)
+            verify(card !== null)
+            compare(card.tier, "Growing Business")
+            const left = findChild(card, "live-translation-eleven-left")
+            tryVerify(() => left.text.replace(/\D/g, "") === "87660")
+            verify(findChild(card, "live-translation-eleven-session") !== null)
+            verify(findChild(card, "live-translation-eleven-sent") !== null)
+            verify(findChild(card, "live-translation-eleven-invoice") !== null)
+            compare(card.low, false)
+            // Nearly out: the meter and the number turn red.
+            card.usage = Object.assign({}, card.usage, {used: 97000, left: 3000, fraction: 0.97})
+            compare(card.low, true)
+            verify(Qt.colorEqual(card.level, Theme.err))
+            // Not readable: no invoice tile, the reason is shown.
+            card.usage = {known: false, busy: false, error: "no access", sent: 12, fraction: -1, session: -1}
+            tryVerify(() => findChild(card, "live-translation-eleven-invoice") === null)
+            verify(findChild(card, "live-translation-eleven-sent") !== null)
+            verify(!left.visible)
+        }
+    }
     TestCase {
         name: "StatusLight"
         when: windowShown

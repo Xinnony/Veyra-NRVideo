@@ -1216,29 +1216,24 @@ void CharacterVoices::stopUsage() {
     emit usageChanged();
 }
 
-QString CharacterVoices::elevenUsageText() const {
-    if (!usage_.known) return usage_.busy ? tr("正在读取 ElevenLabs 用量…") : usage_.error;
-    const QLocale locale;
-    return tr("已用 %1 / %2 额度 · 剩余 %3").arg(locale.toString(usage_.used), locale.toString(usage_.limit),
-                                            locale.toString(std::max<qint64>(0, usage_.limit - usage_.used)));
-}
-
-QString CharacterVoices::elevenUsageDetail() const {
-    const QLocale locale;
-    QStringList parts;
-    if (usage_.known) parts << tr("本次启动以来用了 %1 额度").arg(locale.toString(usage_.carried + usage_.used - usage_.first));
-    parts << tr("朗读已发送 %1 个字符").arg(locale.toString(qlonglong(elevenSent_->characters.load())));
-    if (usage_.known && usage_.resetAt > 0)
-        parts << tr("%1 重置额度").arg(locale.toString(QDateTime::fromSecsSinceEpoch(usage_.resetAt).date(), QLocale::ShortFormat));
-    if (usage_.known && !usage_.tier.isEmpty()) parts << tr("套餐 %1").arg(usage_.tier);
-    if (usage_.known && !usage_.invoice.isEmpty()) parts << tr("下期账单 %1").arg(usage_.invoice);
-    if (usage_.known && !usage_.error.isEmpty()) parts << usage_.error;
-    return parts.join(QStringLiteral(" \u00b7 "));
-}
-
-double CharacterVoices::elevenUsageFraction() const {
-    if (!usage_.known || usage_.limit <= 0) return -1.0;
-    return std::clamp(double(usage_.used) / double(usage_.limit), 0.0, 1.0);
+QVariantMap CharacterVoices::elevenUsage() const {
+    const bool known = usage_.known;
+    return {
+        {QStringLiteral("known"), known},
+        {QStringLiteral("busy"), usage_.busy},
+        {QStringLiteral("error"), usage_.error},
+        {QStringLiteral("used"), double(usage_.used)},
+        {QStringLiteral("limit"), double(usage_.limit)},
+        {QStringLiteral("left"), double(std::max<qint64>(0, usage_.limit - usage_.used))},
+        {QStringLiteral("fraction"), known && usage_.limit > 0
+            ? std::clamp(double(usage_.used) / double(usage_.limit), 0.0, 1.0) : -1.0},
+        {QStringLiteral("session"), known ? double(usage_.carried + usage_.used - usage_.first) : -1.0},
+        {QStringLiteral("sent"), double(elevenSent_->characters.load())},
+        {QStringLiteral("reset"), known && usage_.resetAt > 0
+            ? QLocale().toString(QDateTime::fromSecsSinceEpoch(usage_.resetAt).date(), QLocale::ShortFormat) : QString{}},
+        {QStringLiteral("tier"), usage_.tier},
+        {QStringLiteral("invoice"), usage_.invoice},
+    };
 }
 
 void CharacterVoices::refreshElevenVoices() {

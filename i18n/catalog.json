@@ -1487,16 +1487,16 @@
   },
   {
    "zh": "%1 重置额度",
-   "src": "src/ui/CharacterVoices.cpp",
+   "src": "qml/ElevenUsageCard.qml",
    "zh-TW": "%1 重置額度",
-   "en": "resets on %1",
+   "en": "Resets on %1",
    "ja": "%1 にリセット",
    "ko": "%1 초기화",
-   "es": "se renueva el %1",
-   "fr": "renouvellement le %1",
+   "es": "Se renueva el %1",
+   "fr": "Renouvellement le %1",
    "de": "wird am %1 zurückgesetzt",
-   "pt-BR": "renova em %1",
-   "ru": "обновление %1",
+   "pt-BR": "Renova em %1",
+   "ru": "Обновление %1",
    "tr": "%1 tarihinde yenilenir"
   },
   {
@@ -3953,7 +3953,7 @@
   },
   {
    "zh": "ElevenLabs 用量",
-   "src": "qml/LiveTranslationDialog.qml",
+   "src": "qml/ElevenUsageCard.qml",
    "zh-TW": "ElevenLabs 用量",
    "en": "ElevenLabs usage",
    "ja": "ElevenLabs の使用量",
@@ -11336,18 +11336,18 @@
    "tr": "Alt düğme"
   },
   {
-   "zh": "下期账单 %1",
-   "src": "src/ui/CharacterVoices.cpp",
-   "zh-TW": "下期帳單 %1",
-   "en": "next invoice: %1",
-   "ja": "次回の請求 %1",
-   "ko": "다음 청구액 %1",
-   "es": "próxima factura: %1",
-   "fr": "prochaine facture : %1",
-   "de": "nächste Rechnung: %1",
-   "pt-BR": "próxima fatura: %1",
-   "ru": "следующий счёт: %1",
-   "tr": "sonraki fatura: %1"
+   "zh": "下期账单",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "下期帳單",
+   "en": "Next invoice",
+   "ja": "次回の請求",
+   "ko": "다음 청구액",
+   "es": "Próxima factura",
+   "fr": "Prochaine facture",
+   "de": "Nächste Rechnung",
+   "pt-BR": "Próxima fatura",
+   "ru": "Следующий счёт",
+   "tr": "Sonraki fatura"
   },
   {
    "zh": "下次启动生效；超过屏幕时按屏幕缩小并居中",
@@ -18720,6 +18720,20 @@
    "tr": "Ekran durumu yenilemesi bitmedi; daha sonra tekrar deneyin"
   },
   {
+   "zh": "刷新用量",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "刷新用量",
+   "en": "Refresh usage",
+   "ja": "使用量を更新",
+   "ko": "사용량 새로 고침",
+   "es": "Actualizar consumo",
+   "fr": "Actualiser la consommation",
+   "de": "Verbrauch aktualisieren",
+   "pt-BR": "Atualizar consumo",
+   "ru": "Обновить расход",
+   "tr": "Kullanımı yenile"
+  },
+  {
    "zh": "刷新设备",
    "src": "qml/CaptureSourceDialog.qml",
    "zh-TW": "刷新裝置",
@@ -18844,6 +18858,20 @@
    "pt-BR": "Excluir de todos os efeitos",
    "ru": "Исключить из всех эффектов",
    "tr": "Tüm efektlerden hariç tut"
+  },
+  {
+   "zh": "剩余额度",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "剩餘額度",
+   "en": "credits left",
+   "ja": "クレジット残り",
+   "ko": "크레딧 남음",
+   "es": "créditos restantes",
+   "fr": "crédits restants",
+   "de": "Credits übrig",
+   "pt-BR": "créditos restantes",
+   "ru": "кредитов осталось",
+   "tr": "kredi kaldı"
   },
   {
    "zh": "剪贴板或配方内容为空",
@@ -24833,20 +24861,6 @@
    "tr": "Başarısız · yeniden denemek için tıklayın"
   },
   {
-   "zh": "套餐 %1",
-   "src": "src/ui/CharacterVoices.cpp",
-   "zh-TW": "方案 %1",
-   "en": "plan: %1",
-   "ja": "プラン %1",
-   "ko": "요금제 %1",
-   "es": "plan: %1",
-   "fr": "forfait : %1",
-   "de": "Tarif: %1",
-   "pt-BR": "plano: %1",
-   "ru": "тариф: %1",
-   "tr": "plan: %1"
-  },
-  {
    "zh": "女",
    "src": "qml/Veyra/LiveTranslationDialog.qml",
    "zh-TW": "女",
@@ -29816,6 +29830,20 @@
    "tr": "Bu adda bir ön ayar zaten var; kaydetmek için başka bir ad seçin"
   },
   {
+   "zh": "已朗读字符",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "已朗讀字元",
+   "en": "Characters read",
+   "ja": "読み上げた文字",
+   "ko": "읽은 글자",
+   "es": "Caracteres leídos",
+   "fr": "Caractères lus",
+   "de": "Vorgelesene Zeichen",
+   "pt-BR": "Caracteres lidos",
+   "ru": "Озвучено символов",
+   "tr": "Okunan karakter"
+  },
+  {
    "zh": "已松开 L2，自动校准已取消。",
    "src": "src/ui/QmlPlayerBridge_p.h",
    "zh-TW": "已放開 L2，自動校準已取消。",
@@ -30107,18 +30135,18 @@
    "tr": "Etkin: VFG Orta daha önce bir CUDA VRAM hatasını tetiklediği için artık otomatik olarak atlanıyor (Yüksek korunuyor veya Düşük kullanılıyor). Sürücüyü güncelledikten veya GPU'yu yeniden başlattıktan sonra kaydı temizleyip tekrar deneyebilirsiniz."
   },
   {
-   "zh": "已用 %1 / %2 额度 · 剩余 %3",
-   "src": "src/ui/CharacterVoices.cpp",
-   "zh-TW": "已用 %1 / %2 額度 · 剩餘 %3",
-   "en": "%1 / %2 credits used · %3 left",
-   "ja": "%1 / %2 クレジット使用 · 残り %3",
-   "ko": "%1 / %2 크레딧 사용 · %3 남음",
-   "es": "%1 / %2 créditos usados · quedan %3",
-   "fr": "%1 / %2 crédits utilisés · reste %3",
-   "de": "%1 / %2 Credits verbraucht · %3 übrig",
-   "pt-BR": "%1 / %2 créditos usados · restam %3",
-   "ru": "Израсходовано %1 / %2 кредитов · осталось %3",
-   "tr": "%1 / %2 kredi kullanıldı · %3 kaldı"
+   "zh": "已用 %1 / %2",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "已用 %1 / %2",
+   "en": "%1 / %2 used",
+   "ja": "%1 / %2 使用",
+   "ko": "%1 / %2 사용",
+   "es": "%1 / %2 usados",
+   "fr": "%1 / %2 utilisés",
+   "de": "%1 / %2 verbraucht",
+   "pt-BR": "%1 / %2 usados",
+   "ru": "использовано %1 / %2",
+   "tr": "%1 / %2 kullanıldı"
   },
   {
    "zh": "已登录",
@@ -42947,20 +42975,6 @@
    "ru": "Озвучка"
   },
   {
-   "zh": "朗读已发送 %1 个字符",
-   "src": "src/ui/CharacterVoices.cpp",
-   "zh-TW": "朗讀已傳送 %1 個字元",
-   "en": "%1 characters sent for reading",
-   "ja": "読み上げに %1 文字送信",
-   "ko": "읽기용으로 %1자 전송",
-   "es": "%1 caracteres enviados para leer",
-   "fr": "%1 caractères envoyés à la lecture",
-   "de": "%1 Zeichen zum Vorlesen gesendet",
-   "pt-BR": "%1 caracteres enviados para leitura",
-   "ru": "Отправлено на озвучку символов: %1",
-   "tr": "Okuma için %1 karakter gönderildi"
-  },
-  {
    "zh": "朗读时的节目音量",
    "src": "qml/LiveTranslationDialog.qml",
    "zh-TW": "朗讀時的節目音量",
@@ -44075,18 +44089,18 @@
    "tr": "Yerel ses izleme"
   },
   {
-   "zh": "本次启动以来用了 %1 额度",
-   "src": "src/ui/CharacterVoices.cpp",
-   "zh-TW": "本次啟動以來用了 %1 額度",
-   "en": "%1 credits since Veyra started",
-   "ja": "今回の起動以降 %1 クレジット",
-   "ko": "이번 실행 이후 %1 크레딧",
-   "es": "%1 créditos desde que se abrió Veyra",
-   "fr": "%1 crédits depuis l'ouverture de Veyra",
-   "de": "%1 Credits seit dem Start von Veyra",
-   "pt-BR": "%1 créditos desde que o Veyra foi aberto",
-   "ru": "%1 кредитов с запуска Veyra",
-   "tr": "Veyra açıldığından beri %1 kredi"
+   "zh": "本次启动以来",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "本次啟動以來",
+   "en": "Since Veyra started",
+   "ja": "今回の起動以降",
+   "ko": "이번 실행 이후",
+   "es": "Desde que se abrió",
+   "fr": "Depuis l'ouverture",
+   "de": "Seit dem Start",
+   "pt-BR": "Desde a abertura",
+   "ru": "С запуска",
+   "tr": "Açıldığından beri"
   },
   {
    "zh": "本次导出使用 AMD FSR 超分",
@@ -47094,7 +47108,7 @@
   },
   {
    "zh": "正在读取 ElevenLabs 用量…",
-   "src": "src/ui/CharacterVoices.cpp",
+   "src": "qml/ElevenUsageCard.qml",
    "zh-TW": "正在讀取 ElevenLabs 用量…",
    "en": "Reading ElevenLabs usage…",
    "ja": "ElevenLabs の使用量を読み込み中…",
@@ -71415,6 +71429,20 @@
    "pt-BR": "Botão extra 6",
    "ru": "Дополнительная кнопка 6",
    "tr": "Ek düğme 6"
+  },
+  {
+   "zh": "额度",
+   "src": "qml/ElevenUsageCard.qml",
+   "zh-TW": "額度",
+   "en": "credits",
+   "ja": "クレジット",
+   "ko": "크레딧",
+   "es": "créditos",
+   "fr": "crédits",
+   "de": "Credits",
+   "pt-BR": "créditos",
+   "ru": "кредитов",
+   "tr": "kredi"
   },
   {
    "zh": "风格响应灵敏度",

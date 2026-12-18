@@ -209,10 +209,7 @@ QtObject {
             property var elevenVoices: []
             property string elevenDefaultVoice: ""
             property string elevenStatus: ""
-            property string elevenUsageText: ""
-            property string elevenUsageDetail: ""
-            property real elevenUsageFraction: -1
-            property bool elevenUsageBusy: false
+            property var elevenUsage: ({known: false, busy: false, error: "", sent: 0, fraction: -1, session: -1})
             function refreshElevenUsage() {}
             property int played: -1
             property string renamed: ""

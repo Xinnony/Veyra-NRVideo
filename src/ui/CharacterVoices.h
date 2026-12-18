@@ -20,6 +20,7 @@
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -92,15 +93,13 @@ class CharacterVoices final : public QObject {
     Q_PROPERTY(QVariantList piperVoices READ piperVoices NOTIFY changed)
     Q_PROPERTY(QString elevenDefaultVoice READ elevenDefaultVoice WRITE setElevenDefaultVoice NOTIFY changed)
     Q_PROPERTY(QString elevenStatus READ elevenStatus NOTIFY changed)
-    // ElevenLabs usage. Text: the account's credits this billing period (read
-    // from its subscription at start, after lines were read, and on refresh) or
-    // why they are not known. Detail: the credits used since Veyra started, the
-    // characters it had read, the reset date, the plan and the next invoice.
-    // Fraction: used / limit, -1 while not known.
-    Q_PROPERTY(QString elevenUsageText READ elevenUsageText NOTIFY usageChanged)
-    Q_PROPERTY(QString elevenUsageDetail READ elevenUsageDetail NOTIFY usageChanged)
-    Q_PROPERTY(double elevenUsageFraction READ elevenUsageFraction NOTIFY usageChanged)
-    Q_PROPERTY(bool elevenUsageBusy READ elevenUsageBusy NOTIFY usageChanged)
+    // ElevenLabs usage, for the card on the voice page: the account's credits
+    // this billing period (read from its subscription at start, after lines were
+    // read, and on refresh) and what Veyra used of them. Keys: known, busy,
+    // error ("" = none), used, limit, left, fraction (used / limit, -1 = not
+    // known), session (credits since Veyra started, -1 = not known), sent
+    // (characters it had read), reset (date, "" = none), tier, invoice ("" = none).
+    Q_PROPERTY(QVariantMap elevenUsage READ elevenUsage NOTIFY usageChanged)
     // New characters get a voice of their gender that no other character uses yet
     // (Windows: also the same voice lower or higher). A voice picked by hand stays.
     Q_PROPERTY(bool autoVoices READ autoVoices WRITE setAutoVoices NOTIFY changed)
@@ -223,10 +222,7 @@ public:
     QString elevenStatus() const { return elevenStatus_; }
     QString elevenVoiceName(const QString& id) const;
     Q_INVOKABLE void refreshElevenUsage();
-    QString elevenUsageText() const;
-    QString elevenUsageDetail() const;
-    double elevenUsageFraction() const;
-    bool elevenUsageBusy() const { return usage_.busy; }
+    QVariantMap elevenUsage() const;
     // Handed to the ElevenLabs voices: what they read is counted there.
     const std::shared_ptr<elevenlabs::Usage>& elevenSent() const { return elevenSent_; }
 
