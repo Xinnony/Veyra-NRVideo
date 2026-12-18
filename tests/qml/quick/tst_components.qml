@@ -143,6 +143,14 @@ Item {
         items: [{ label: "甲" }]
     }
     SignalSpy { id: menuSpy; target: menu; signalName: "picked" }
+    VMenu {
+        id: searchMenu
+        title: "语音"
+        searchable: true
+        items: [{ label: "默认" }, { label: "Liam - Sharp", tags: [{ text: "FR" }] }, { label: "Jérémy - Clear" },
+                { label: "Claire - Customer service", note: "young" }]
+    }
+    SignalSpy { id: searchSpy; target: searchMenu; signalName: "picked" }
 
     // Real controls with an explicit snapshot fixture; this is not an engine test.
     Component {
@@ -541,6 +549,37 @@ Item {
             wait(200)
             compare(menuSpy.count, 1)
             menu.close()
+        }
+
+        function test_menu_search() {
+            searchMenu.openAt(anchorItem, "down")
+            tryCompare(searchMenu, "opened", true)
+            const input = findChild(searchMenu.contentItem, "vmenu-search-input")
+            verify(input !== null)
+            // Typed into as soon as the menu opens; accents and case do not matter.
+            tryVerify(() => input.activeFocus)
+            keyClick("j"); keyClick("e")
+            compare(searchMenu.query, "je")
+            compare(searchMenu.matchCount, 1)
+            compare(searchMenu.keyIndex, 2)
+            // Enter picks the highlighted match, with its index in the full list.
+            keyClick(Qt.Key_Return)
+            tryCompare(searchSpy, "count", 1)
+            compare(searchSpy.signalArguments[0][0], 2)
+            tryCompare(searchMenu, "visible", false)
+            // Opened again: the search is empty; every word typed must match (label, note or badge).
+            searchMenu.openAt(anchorItem, "down")
+            tryCompare(searchMenu, "opened", true)
+            compare(searchMenu.query, "")
+            compare(searchMenu.matchCount, 4)
+            tryVerify(() => input.activeFocus)
+            for (const c of "young cla") keyClick(c === " " ? Qt.Key_Space : c)
+            compare(searchMenu.matchCount, 1)
+            keyClick("z")
+            compare(searchMenu.matchCount, 0)
+            const empty = findChild(searchMenu.contentItem, "vmenu-search-empty")
+            tryVerify(() => empty.visible)
+            searchMenu.close()
         }
 
         function test_menu_repositions_after_content_growth() {

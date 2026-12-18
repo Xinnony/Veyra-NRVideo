@@ -8,6 +8,10 @@
 // busy: a spinner on the option (for example a voice still loading).
 // filters: [{ id, value, options: [{ id, label }] }], rows of chips above the
 // options; a click fires filterPicked(filterId, optionId) and the menu stays open.
+// searchable: a search field above the list (long lists, such as voices), typed
+// into as soon as the menu opens. Options whose label, note and badges hold
+// every word typed stay shown, case and accents ignored; Up/Down move over
+// them and Enter picks the highlighted one (the first match by default).
 // Opening (M14): opacity .15s, scale .9 -> 1 and translate 0 8px -> 0 over .45s
 // --spring, from the anchor's centre on the edge nearest the anchor.
 // The check (M15): opacity .15s, scale .4 -> 1 over .4s --spring.
@@ -43,6 +47,30 @@ Popup {
     signal actionTriggered(int index, var item)
     property var filters: []
     signal filterPicked(string filterId, string optionId)
+    property bool searchable: false
+    property string query: ""
+    readonly property var queryWords: folded(query).split(/\s+/).filter(w => w.length > 0)
+    function folded(text) { return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() }
+    function matches(o) {
+        if (!o || queryWords.length === 0) return true
+        if (o.sep || o.head) return false
+        const words = folded([o.label, o.note, o.tag].concat((o.tags || []).map(t => t.text)).join(" "))
+        return queryWords.every(w => words.indexOf(w) >= 0)
+    }
+    readonly property int matchCount: {
+        let n = 0
+        for (const o of items) if (!o.sep && !o.head && matches(o)) ++n
+        return n
+    }
+    // While searching the menu keeps the height it had, so it does not jump
+    // under the pointer on every key.
+    property real heldHeight: 0
+    onQueryChanged: {
+        heldHeight = query.length > 0 ? Math.max(heldHeight, height) : 0
+        scroller.contentY = 0
+        keyIndex = -1
+        if (queryWords.length > 0) stepKey(1)
+    }
 
     // The design's local copy of the checked flags, so the tick moves on click
     // before the owner's model catches up.
@@ -122,7 +150,12 @@ Popup {
     // end; GPU drawing still draws the whole spring.
     property bool holdLanding: (typeof vySoftwareUi !== "undefined" && vySoftwareUi)
         || contentItem.GraphicsInfo.api === GraphicsInfo.Software
-    onAboutToShow: { motion.opening = true; motion.landed = false; keyIndex = -1 }
+    onAboutToShow: {
+        motion.opening = true; motion.landed = false
+        searchInput.clear(); query = ""
+        keyIndex = -1
+    }
+    onOpened: if (searchable) searchInput.forceActiveFocus()
     // Keyboard: Up/Down move a highlight over the enabled options, Enter or Space
     // picks it (as a click would); Esc closes through closePolicy.
     property int keyIndex: -1
@@ -132,7 +165,7 @@ Popup {
         for (let k = 0; k < n; ++k) {
             i = (i + direction + n) % n
             const o = items[i]
-            if (o && !o.sep && !o.head && !o.disabled) { keyIndex = i; return }
+            if (o && !o.sep && !o.head && !o.disabled && matches(o)) { keyIndex = i; return }
         }
     }
     // A click or Enter on option `i`: tick it, then report it after the tick shows.
@@ -150,7 +183,8 @@ Popup {
     // Takes focus so Esc closes it (CloseOnEscape needs the popup focused).
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    implicitHeight: Math.min(420, Math.max(1, (parent ? parent.height : 640) - 16), col.implicitHeight + 12)
+    implicitHeight: Math.min(searchable ? 464 : 420, Math.max(1, (parent ? parent.height : 640) - 16),
+                             Math.max(heldHeight, col.implicitHeight + 12 + (searchable ? searchBox.height + 12 : 0)))
     background: null
 
     enter: Transition {
@@ -235,8 +269,82 @@ Popup {
             border.width: 1
             border.color: Theme.stroke2
         }
+        // .pop search: fixed above the list, so it stays while the options scroll.
+        Rectangle {
+            id: searchBox
+            objectName: "vmenu-search"
+            visible: pop.searchable
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 12
+            height: 32
+            radius: 9
+            color: Theme.tint(0.05)
+            border.width: 1
+            border.color: searchInput.activeFocus ? Theme.accent : Theme.stroke
+            Behavior on border.color { ColorAnimation { duration: Theme.d(Theme.durFast) } }
+            VIcon {
+                id: searchIcon
+                anchors.left: parent.left; anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                name: "search"; size: 14
+                color: searchInput.activeFocus ? Theme.t2 : Theme.t3
+            }
+            TextInput {
+                id: searchInput
+                objectName: "vmenu-search-input"
+                anchors.left: searchIcon.right; anchors.leftMargin: 8
+                anchors.right: clearSearch.visible ? clearSearch.left : parent.right; anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.t1
+                selectionColor: Theme.accentSoft
+                selectedTextColor: Theme.t1
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fsBody
+                clip: true
+                selectByMouse: true
+                onTextEdited: pop.query = text
+                Keys.onUpPressed: pop.stepKey(-1)
+                Keys.onDownPressed: pop.stepKey(1)
+                Keys.onReturnPressed: pop.pickKey()
+                Keys.onEnterPressed: pop.pickKey()
+                Accessible.role: Accessible.EditableText
+                Accessible.name: placeholder.text
+                Text {
+                    id: placeholder
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    visible: searchInput.text.length === 0
+                    text: qsTr("搜索…")
+                    color: Theme.t3
+                    font: searchInput.font
+                    elide: Text.ElideRight
+                }
+            }
+            Rectangle {
+                id: clearSearch
+                objectName: "vmenu-search-clear"
+                visible: searchInput.text.length > 0
+                anchors.right: parent.right; anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20; height: 20; radius: 6
+                color: clearArea.containsMouse ? Theme.tint(0.12) : "transparent"
+                VIcon { anchors.centerIn: parent; name: "x"; size: 12; color: Theme.t2 }
+                MouseArea {
+                    id: clearArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { searchInput.clear(); pop.query = ""; searchInput.forceActiveFocus() }
+                }
+                ToolTip.visible: clearArea.containsMouse
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("清除")
+            }
+        }
         Flickable {
-            anchors.fill: parent
+            id: scroller
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            anchors.top: pop.searchable ? searchBox.bottom : parent.top
             anchors.margins: 6
             clip: true
             contentHeight: col.implicitHeight
@@ -320,6 +428,7 @@ Popup {
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
+                        visible: pop.matches(modelData)
                         sourceComponent: modelData.sep ? sepC : modelData.head ? headC : optC
                         Component {
                             id: sepC
@@ -446,6 +555,18 @@ Popup {
                             }
                         }
                     }
+                }
+                Text {
+                    objectName: "vmenu-search-empty"
+                    visible: pop.searchable && pop.queryWords.length > 0 && pop.matchCount === 0
+                    Layout.fillWidth: true
+                    Layout.margins: 12
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: qsTr("没有匹配项")
+                    color: Theme.t3
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fsBody
                 }
             }
         }

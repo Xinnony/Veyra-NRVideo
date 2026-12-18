@@ -37502,6 +37502,20 @@
    "tr": "Geçersiz ekleme noktası"
   },
   {
+   "zh": "搜索…",
+   "src": "qml/VMenu.qml",
+   "zh-TW": "搜尋…",
+   "en": "Search…",
+   "ja": "検索…",
+   "ko": "검색…",
+   "es": "Buscar…",
+   "fr": "Rechercher…",
+   "de": "Suchen…",
+   "pt-BR": "Pesquisar…",
+   "ru": "Поиск…",
+   "tr": "Ara…"
+  },
+  {
    "zh": "搜索列表中的文件名或频道…",
    "src": "qml/PlaylistWindow.qml",
    "zh-TW": "搜索列表中的檔名或頻道…",
@@ -47972,6 +47986,20 @@
    "pt-BR": "Nenhum formato correspondente",
    "ru": "Нет подходящих форматов",
    "tr": "Eşleşen format yok"
+  },
+  {
+   "zh": "没有匹配项",
+   "src": "qml/VMenu.qml",
+   "zh-TW": "沒有符合的項目",
+   "en": "No matches",
+   "ja": "一致する項目がありません",
+   "ko": "일치하는 항목이 없습니다",
+   "es": "Sin resultados",
+   "fr": "Aucun résultat",
+   "de": "Keine Treffer",
+   "pt-BR": "Nenhum resultado",
+   "ru": "Ничего не найдено",
+   "tr": "Eşleşme yok"
   },
   {
    "zh": "没有可保存的画面",

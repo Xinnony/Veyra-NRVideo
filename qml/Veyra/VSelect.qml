@@ -24,6 +24,8 @@ Rectangle {
     // Rows of filter chips inside the menu (see VMenu.filters); the owner changes options.
     property var menuFilters: []
     signal filterPicked(string filterId, string optionId)
+    // A search field at the top of the menu (see VMenu.searchable), for long lists.
+    property bool searchable: false
 
     implicitWidth: 150
     implicitHeight: compactLabel ? 30 : Math.max(30, valueLabel.implicitHeight + 8)
@@ -87,5 +89,6 @@ Rectangle {
         onActionTriggered: (i, o) => sel.optionActionTriggered(sel.options[i].id)
         filters: sel.menuFilters
         onFilterPicked: (f, o) => sel.filterPicked(f, o)
+        searchable: sel.searchable
     }
 }

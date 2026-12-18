@@ -807,6 +807,7 @@ DialogLayer {
                 RowLayout {
                     VSelect {
                         implicitWidth: 230
+                        searchable: true
                         // Each voice can be heard from the list; the one playing shows stop.
                         options: !root.chars ? [] : root.withBadges(root.chars.elevenVoices).map(o =>
                             root.chars.previewRow === -1 && root.chars.previewVoiceId === o.id
@@ -1099,8 +1100,10 @@ DialogLayer {
                             Layout.alignment: Qt.AlignTop
                             spacing: 4
                             VSelect {
+                                objectName: "live-translation-voice-select-" + voiceRow.index
                                 implicitWidth: 200
                                 singleLine: true
+                                searchable: true
                                 // The voice being tried shows a stop button instead of play.
                                 options: root.chars.previewRow !== voiceRow.index ? root.filteredVoiceChoices
                                     : root.filteredVoiceChoices.map(o => o.id === root.chars.previewVoiceId
