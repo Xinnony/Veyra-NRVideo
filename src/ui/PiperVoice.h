@@ -52,8 +52,9 @@ public:
 
     void setActive(bool active);
     // voice: a Piper voice key (see asr::piperVoices), empty for the base voice.
-    // interrupt: cut what is still being said.
-    void speak(const QString& line, const QString& voice = {}, bool interrupt = false);
+    // interrupt: cut what is still being said. channel, together: see SpeechVoice::speak.
+    void speak(const QString& line, const QString& voice = {}, bool interrupt = false,
+               const QString& channel = {}, bool together = false);
     void cancel();
     void setVolume(float volume);
     // Evens out the voices' loudness (SpeechVoice::setNormalize in the worker).

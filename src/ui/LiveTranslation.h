@@ -6,6 +6,7 @@
 #include "LiveAsr.h"
 #include "LiveSentences.h"
 #include "PiperVoice.h"
+#include "ScreenLineMemory.h"
 #include "SpeechVoice.h"
 #include "VoiceRecorder.h"
 #include <QCache>
@@ -299,10 +300,12 @@ private:
     // endUs: playout time the spoken line ended (picks the character voice), -1 if unknown.
     void speakLine(const QString& line, qint64 endUs = -1);
     // One line with these voice keys (empty = default voice).
+    // channel, together: see SpeechVoice::speak.
     void speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice,
-                   bool preview = false, bool interrupt = false);
-    // Voice-only mode: reads a new on-screen line, split by speaker.
-    void readScreenLine(const QString& text);
+                   bool preview = false, bool interrupt = false, const QString& channel = {}, bool together = false);
+    // Reads a new on-screen line aloud, split by speaker (voice-only mode, or
+    // its translation when translated).
+    void readScreenLine(const QString& text, bool translated);
     // Voice cloning in subtitle mode: records in the background while it is on,
     // and gives the audio of a "Name:" line to that character when it ends.
     void updateCloneRecorder();
@@ -369,7 +372,7 @@ private:
     qint64 nextDraftAt_ = 0;
     bool translateDraft_ = true;
     bool voiceOnly_ = false, readNames_ = false, voiceInterrupt_ = false, voicesWarm_ = false;
-    QString screenSpoken_; // voice-only: the last line read, letters only
+    ScreenLineMemory screenMemory_; // the on-screen sentences already read aloud
     VoiceRecorder cloneRecorder_;
     QString cloneSpeaker_;   // the one character of the line on screen ("" = none or several)
     qint64 cloneStartUs_ = 0;

@@ -823,6 +823,32 @@ DialogLayer {
                     }
                 }
             }
+            // The account's credits this billing period and what Veyra used of them.
+            VRow {
+                objectName: "live-translation-eleven-usage"
+                visible: root.chars && root.chars.elevenKeySaved
+                label: qsTr("ElevenLabs 用量")
+                hintBelow: true
+                hint: root.chars ? root.chars.elevenUsageDetail : ""
+                RowLayout {
+                    Text {
+                        text: root.chars ? root.chars.elevenUsageText : ""
+                        color: Theme.t1
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fsBody
+                    }
+                    VButton {
+                        text: qsTr("刷新")
+                        enabled: root.chars && !root.chars.elevenUsageBusy
+                        onClicked: root.chars.refreshElevenUsage()
+                    }
+                }
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: root.chars !== null && root.chars.elevenKeySaved && root.chars.elevenUsageFraction >= 0
+                value: root.chars ? Math.max(0, root.chars.elevenUsageFraction) : 0
+            }
         }
     }
 

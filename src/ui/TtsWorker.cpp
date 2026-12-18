@@ -249,7 +249,9 @@ int runWorker() {
             else if (message.contains(QStringLiteral("speak")))
                 voice.speak(message.value(QStringLiteral("speak")).toString().toStdWString(),
                             message.value(QStringLiteral("voice")).toString().left(200).toStdWString(),
-                            message.value(QStringLiteral("interrupt")).toBool());
+                            message.value(QStringLiteral("interrupt")).toBool(),
+                            message.value(QStringLiteral("channel")).toString().left(80).toStdWString(),
+                            message.value(QStringLiteral("together")).toBool());
             else if (message.contains(QStringLiteral("measure"))) {
                 // The median pitch of a voice saying a line (gender of a voice, tests).
                 const auto key = message.value(QStringLiteral("voice")).toString().left(200);

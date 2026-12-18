@@ -174,10 +174,12 @@ void PiperVoice::readOutput() {
 
 // Lines sent before the worker is ready wait in the pipe; the worker reads them
 // once the model is loaded, and its age limit drops any that went stale.
-void PiperVoice::speak(const QString& line, const QString& voice, bool interrupt) {
+void PiperVoice::speak(const QString& line, const QString& voice, bool interrupt, const QString& channel, bool together) {
     QJsonObject message{{"speak", line}};
     if (!voice.isEmpty()) message.insert(QStringLiteral("voice"), voice);
     if (interrupt) message.insert(QStringLiteral("interrupt"), true);
+    if (!channel.isEmpty()) message.insert(QStringLiteral("channel"), channel);
+    if (together) message.insert(QStringLiteral("together"), true);
     if (process_.state() != QProcess::Running) {
         // Starting (a preview just switched Piper on): said once the worker runs.
         if (!active_) return;

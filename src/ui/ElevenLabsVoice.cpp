@@ -49,7 +49,8 @@ bool validVoiceId(const std::wstring& id) {
 
 class Synth final : public SpeechSynth {
 public:
-    Synth(std::string key, std::wstring defaultVoice) : key_(std::move(key)), default_(std::move(defaultVoice)) {
+    Synth(std::string key, std::wstring defaultVoice, std::shared_ptr<Usage> usage)
+        : key_(std::move(key)), default_(std::move(defaultVoice)), usage_(std::move(usage)) {
         session_ = WinHttpOpen(L"Veyra", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (session_) {
             WinHttpSetTimeouts(session_, 5000, 5000, 8000, 8000);
@@ -135,6 +136,11 @@ private:
                                 &status, &size, WINHTTP_NO_HEADER_INDEX);
             if (status == 200) {
                 ok = true;
+                // Accepted: the service bills the line now, even if it is cut short.
+                if (usage_) {
+                    usage_->characters += int64_t(text.size());
+                    ++usage_->lines;
+                }
                 std::vector<uint8_t> buffer;
                 for (DWORD available = 0; WinHttpQueryDataAvailable(request, &available) && available;) {
                     buffer.resize(available);
@@ -155,12 +161,13 @@ private:
     std::string key_, language_ = "fr";
     std::wstring default_, voice_;
     VoiceTune tune_;
+    std::shared_ptr<Usage> usage_;
     HINTERNET session_ = nullptr, connection_ = nullptr;
 };
 } // namespace
 
-std::unique_ptr<SpeechSynth> makeSynth(std::string key, std::wstring defaultVoice) {
-    return std::make_unique<Synth>(std::move(key), std::move(defaultVoice));
+std::unique_ptr<SpeechSynth> makeSynth(std::string key, std::wstring defaultVoice, std::shared_ptr<Usage> usage) {
+    return std::make_unique<Synth>(std::move(key), std::move(defaultVoice), std::move(usage));
 }
 
 std::string loadKey() {

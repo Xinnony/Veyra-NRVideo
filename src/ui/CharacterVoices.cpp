@@ -14,11 +14,13 @@
 #include <windows.h>
 #include <mmreg.h>
 
+#include <QDateTime>
 #include <QDir>
 #include <QHttpMultiPart>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -117,6 +119,17 @@ QString localeOfAccent(const QString& accent) {
 }
 
 bool isDash(QChar c) { return c == u'-' || c == QChar(0x2013) || c == QChar(0x2014); }
+
+// A word ending in a dot that does not end a sentence: an initial ("J.", "J.D.")
+// or a title ("M.", "Mme.", "Dr.", "Sgt.").
+bool isAbbreviation(const QString& word) {
+    static const QStringList titles{QStringLiteral("mme"), QStringLiteral("mlle"), QStringLiteral("mrs"),
+        QStringLiteral("sgt"), QStringLiteral("cpt"), QStringLiteral("col"), QStringLiteral("gen"),
+        QStringLiteral("ste"), QStringLiteral("prof"), QStringLiteral("mgr"), QStringLiteral("cdt"),
+        QStringLiteral("lieut"), QStringLiteral("capt")};
+    const auto key = nameKey(word);
+    return key.size() <= 2 || titles.contains(key);
+}
 }
 
 // The player's synth: "synthesizes" the clip the user asked to hear.
@@ -198,8 +211,16 @@ CharacterVoices::CharacterVoices(const QString& dataDirectory, QObject* parent)
     // Rows move when a character is removed: the previewed row is read again.
     connect(this, &CharacterVoices::voicesChanged, this, &CharacterVoices::previewChanged);
     load();
+    elevenSent_ = std::make_shared<elevenlabs::Usage>();
+    usageClock_.start();
+    usageTick_.setInterval(1000);
+    connect(&usageTick_, &QTimer::timeout, this, &CharacterVoices::usageTick);
     elevenKey_ = elevenlabs::loadKey();
-    if (!elevenKey_.empty()) refreshElevenVoices();
+    if (!elevenKey_.empty()) {
+        refreshElevenVoices();
+        refreshElevenUsage();
+        usageTick_.start();
+    }
     player_ = std::make_unique<SpeechVoice>(
         [slot = clipSlot_] {
             return std::make_unique<ClipSynth>([slot] {
@@ -490,7 +511,8 @@ QString CharacterVoices::elevenKey(const Voice& v) const {
     return QString::fromStdWString(voiceKey(v.elevenVoice.toStdWString(), {1.0, v.rate, v.stability, v.style, v.gain}));
 }
 
-std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitSpeakers(const QString& subtitle) {
+std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitSpeakers(const QString& subtitle,
+                                                                        const std::function<bool(const QString&)>& known) {
     // A name is one to three capitalised words right before a colon ("Jason:",
     // "LUCIA :", "Officer Brown:"). It counts at the start of the line or after
     // the end of a sentence, so "Note: 12:30" in the middle of a line is text.
@@ -503,10 +525,37 @@ std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitSpeakers(const QS
     std::vector<Tag> tags;
     for (auto it = tag.globalMatch(text); it.hasNext();) {
         const auto m = it.next();
-        const auto before = text.left(m.capturedStart()).trimmed();
+        // Names may hold a dot ("M. Dupont"), so the end of a sentence can be
+        // caught with the name after it ("Non. Lucia:"): the name starts after
+        // the last word ending a sentence that is not an abbreviation.
+        auto words = m.captured(1).split(u' ', Qt::SkipEmptyParts);
+        qsizetype skip = 0, skipChars = 0;
+        for (qsizetype i = 0; i + 1 < words.size(); ++i)
+            if (words[i].endsWith(u'.') && !isAbbreviation(words[i])) skip = i + 1;
+        for (qsizetype i = 0; i < skip; ++i) skipChars += words[i].size() + 1;
+        words = words.mid(skip);
+        const qsizetype nameStart = m.capturedStart(1) + skipChars;
+        const auto captured = words.join(u' ');
+        const auto before = text.left(nameStart).trimmed();
         const bool lineStart = std::ranges::all_of(before, isDash);
         const bool afterSentence = !before.isEmpty() && sentenceEnd.contains(before.back());
-        if (lineStart || afterSentence) tags.push_back({m.capturedStart(), m.capturedEnd(), cleanName(m.captured(1))});
+        if (lineStart || afterSentence) {
+            tags.push_back({nameStart, m.capturedEnd(), cleanName(captured)});
+            continue;
+        }
+        // In the middle: two subtitles read as one ("Jason: Bouge Lucia: Viens"),
+        // the first without its final mark. The name is the end of the capitalised
+        // words ("Bouge Lucia" -> "Lucia"): a known character's, or one in
+        // capitals before a capitalised word ("LUCIA: Viens").
+        const auto after = text.mid(m.capturedEnd()).trimmed();
+        const bool capitalAfter = !after.isEmpty() && after.front().isUpper();
+        for (qsizetype n = words.size(); n >= 1; --n) {
+            const auto name = words.mid(words.size() - n).join(u' ');
+            const bool capitals = name == name.toUpper() && nameKey(name).size() >= 2 && capitalAfter;
+            if (!(known && known(name)) && !capitals) continue;
+            tags.push_back({nameStart + captured.size() - name.size(), m.capturedEnd(), cleanName(name)});
+            break;
+        }
     }
     std::vector<SpokenPart> parts;
     auto add = [&](QString speaker, qsizetype tagFrom, qsizetype from, qsizetype to) {
@@ -529,10 +578,11 @@ std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitSpeakers(const QS
 }
 
 std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitKnownSpeakers(const QString& subtitle) const {
-    auto parts = splitSpeakers(subtitle);
+    auto parts = splitSpeakers(subtitle, [this](const QString& name) { return voiceNamed(name) != nullptr; });
     if (parts.empty() || !parts.front().speaker.isEmpty() || !enabled_) return parts;
-    // "JASON Bouge !" or "Jason. Bouge !": a known name, written in capitals or
-    // followed by a mark, at the very start. "Jason est parti" stays text.
+    // "JASON Bouge !", "Jason. Bouge !" or "Jason Bouge !": a known name, written
+    // in capitals, followed by a mark or by a capitalised word, at the very
+    // start. "Jason est parti" stays text.
     auto& first = parts.front();
     const auto words = first.text.split(u' ', Qt::SkipEmptyParts);
     for (qsizetype n = std::min<qsizetype>(3, words.size() - 1); n >= 1; --n) {
@@ -543,7 +593,7 @@ std::vector<CharacterVoices::SpokenPart> CharacterVoices::splitKnownSpeakers(con
         const bool capitals = candidate == candidate.toUpper() && nameKey(candidate).size() >= 2;
         const QChar last = candidate.back();
         const QChar next = words[n].front();
-        if (!capitals && !marks.contains(last) && !marks.contains(next)) continue;
+        if (!capitals && !marks.contains(last) && !marks.contains(next) && !next.isUpper()) continue;
         qsizetype at = first.textFrom + candidate.size();
         const auto simple = subtitle.simplified();
         while (at < first.to && (simple[at].isSpace() || marks.contains(simple[at]))) ++at;
@@ -1073,6 +1123,10 @@ bool CharacterVoices::saveElevenKey(const QString& key) {
     elevenKey_ = trimmed.toStdString();
     emit elevenChanged();
     refreshElevenVoices();
+    // Maybe another account: its usage is read from scratch.
+    stopUsage();
+    refreshElevenUsage();
+    usageTick_.start();
     return true;
 }
 
@@ -1081,8 +1135,110 @@ void CharacterVoices::forgetElevenKey() {
     elevenKey_.clear();
     elevenVoices_.clear();
     elevenStatus_.clear();
+    stopUsage();
     emit elevenChanged();
     emit changed();
+}
+
+// --- ElevenLabs usage -------------------------------------------------------
+
+void CharacterVoices::refreshElevenUsage() {
+    if (elevenKey_.empty() || usage_.busy) return;
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.elevenlabs.io/v1/user/subscription")));
+    request.setRawHeader("xi-api-key", QByteArray::fromStdString(elevenKey_));
+    request.setTransferTimeout(10000);
+    usage_.busy = true;
+    usage_.readCharacters = elevenSent_->characters.load();
+    usage_.readAt = usageClock_.elapsed();
+    emit usageChanged();
+    auto* reply = network_.get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation = usage_.generation] {
+        reply->deleteLater();
+        if (generation != usage_.generation) return;
+        usage_.busy = false;
+        const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto json = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() != QNetworkReply::NoError || code != 200) {
+            // A key limited to some permissions needs "User: read" for this one.
+            const auto status = json.value(QStringLiteral("detail")).toObject().value(QStringLiteral("status")).toString();
+            usage_.error = status == u"missing_permissions"
+                ? tr("此 API 密钥无权读取用量（请在 ElevenLabs 为密钥开启 User 读取权限）")
+                : code == 401 ? tr("ElevenLabs 拒绝了此 API 密钥") : tr("无法连接 ElevenLabs（HTTP %1）").arg(code);
+            log::warn("live-voice", std::format("elevenlabs subscription http={} network={}", code, int(reply->error())));
+            emit usageChanged();
+            return;
+        }
+        const auto used = qint64(json.value(QStringLiteral("character_count")).toDouble());
+        // A new billing period began: what was used before it stays counted.
+        if (usage_.known && used < usage_.used) {
+            usage_.carried += usage_.used - usage_.first;
+            usage_.first = 0;
+        }
+        if (usage_.first < 0) usage_.first = used;
+        usage_.used = used;
+        usage_.limit = qint64(json.value(QStringLiteral("character_limit")).toDouble());
+        usage_.resetAt = qint64(json.value(QStringLiteral("next_character_count_reset_unix")).toDouble());
+        usage_.tier = json.value(QStringLiteral("tier")).toString().left(40);
+        usage_.invoice.clear();
+        const auto invoice = json.value(QStringLiteral("next_invoice")).toObject();
+        if (invoice.contains(QStringLiteral("amount_due_cents"))) {
+            const auto currency = json.value(QStringLiteral("currency")).toString().toUpper().left(8);
+            usage_.invoice = QLocale().toString(invoice.value(QStringLiteral("amount_due_cents")).toDouble() / 100.0, 'f', 2) +
+                (currency.isEmpty() ? QString{} : QStringLiteral(" ") + currency);
+        }
+        usage_.known = true;
+        usage_.error.clear();
+        emit usageChanged();
+    });
+}
+
+void CharacterVoices::usageTick() {
+    const auto sent = elevenSent_->characters.load();
+    const auto now = usageClock_.elapsed();
+    if (sent != usage_.seenCharacters) {
+        usage_.seenCharacters = sent;
+        usage_.changedAt = now;
+        emit usageChanged();
+        return;
+    }
+    // Lines were read since the account was last looked at: look again once
+    // they are done (a few quiet seconds), at most every 20 s.
+    if (sent != usage_.readCharacters && now - usage_.changedAt >= 4000 && now - usage_.readAt >= 20000)
+        refreshElevenUsage();
+}
+
+void CharacterVoices::stopUsage() {
+    usageTick_.stop();
+    const auto generation = usage_.generation + 1;
+    usage_ = {};
+    usage_.generation = generation;
+    usage_.seenCharacters = elevenSent_->characters.load();
+    emit usageChanged();
+}
+
+QString CharacterVoices::elevenUsageText() const {
+    if (!usage_.known) return usage_.busy ? tr("正在读取 ElevenLabs 用量…") : usage_.error;
+    const QLocale locale;
+    return tr("已用 %1 / %2 额度 · 剩余 %3").arg(locale.toString(usage_.used), locale.toString(usage_.limit),
+                                            locale.toString(std::max<qint64>(0, usage_.limit - usage_.used)));
+}
+
+QString CharacterVoices::elevenUsageDetail() const {
+    const QLocale locale;
+    QStringList parts;
+    if (usage_.known) parts << tr("本次启动以来用了 %1 额度").arg(locale.toString(usage_.carried + usage_.used - usage_.first));
+    parts << tr("朗读已发送 %1 个字符").arg(locale.toString(qlonglong(elevenSent_->characters.load())));
+    if (usage_.known && usage_.resetAt > 0)
+        parts << tr("%1 重置额度").arg(locale.toString(QDateTime::fromSecsSinceEpoch(usage_.resetAt).date(), QLocale::ShortFormat));
+    if (usage_.known && !usage_.tier.isEmpty()) parts << tr("套餐 %1").arg(usage_.tier);
+    if (usage_.known && !usage_.invoice.isEmpty()) parts << tr("下期账单 %1").arg(usage_.invoice);
+    if (usage_.known && !usage_.error.isEmpty()) parts << usage_.error;
+    return parts.join(QStringLiteral(" \u00b7 "));
+}
+
+double CharacterVoices::elevenUsageFraction() const {
+    if (!usage_.known || usage_.limit <= 0) return -1.0;
+    return std::clamp(double(usage_.used) / double(usage_.limit), 0.0, 1.0);
 }
 
 void CharacterVoices::refreshElevenVoices() {

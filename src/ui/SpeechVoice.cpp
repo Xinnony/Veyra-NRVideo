@@ -40,6 +40,8 @@ constexpr auto kMaxLineAge = std::chrono::seconds(6);
 // With newer lines waiting, a line this late is skipped too (the voice catches up).
 constexpr auto kLateBehind = std::chrono::milliseconds(3000);
 constexpr size_t kMaxWaiting = 2;
+// Characters heard at the same time, at most.
+constexpr size_t kMaxLanes = 3;
 constexpr size_t kMaxTextChars = 400;
 
 std::wstring lower(std::wstring s) {
@@ -138,7 +140,10 @@ private:
 
 std::unique_ptr<SpeechSynth> makeWindowsSynth() { return std::make_unique<WindowsSynth>(); }
 
-struct SpeechVoice::Impl {
+// One playback lane: its own queue, synth and output stream. Lines of one
+// lane are said one after the other; SpeechVoice runs a few lanes so that
+// characters who speak at the same time are heard at the same time.
+struct SpeechLane {
     struct Line {
         std::wstring text;
         Clock::time_point queuedAt;
@@ -159,8 +164,8 @@ struct SpeechVoice::Impl {
         uint64_t generation = 0;
     };
 
-    SynthFactory factory;
-    SpeakingChanged onSpeaking;
+    SpeechVoice::SynthFactory factory;
+    SpeechVoice::SpeakingChanged onSpeaking;
     std::mutex mutex;
     std::condition_variable wake, playWake;
     std::deque<Line> waiting;
@@ -173,7 +178,39 @@ struct SpeechVoice::Impl {
     std::map<std::wstring, double> voiceLevels;
     std::atomic<uint64_t> generation{0};
     bool stop = false, speaking = false, playing = false;
+    bool making = false;  // the worker is synthesizing a line taken from waiting
+    std::wstring channel; // the character of the latest line (empty: unnamed)
     std::thread worker, player;
+
+    ~SpeechLane() {
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+            waiting.clear();
+            ready.clear();
+            ++generation;
+        }
+        wake.notify_all();
+        playWake.notify_all();
+        if (worker.joinable()) worker.join();
+        // The worker starts the player under the lock; it has stopped by now.
+        if (player.joinable()) player.join();
+    }
+    // Under the lock: something is waiting, being made or playing.
+    bool busy() const { return playing || making || !waiting.empty() || !ready.empty(); }
+    size_t load() const { return waiting.size() + ready.size() + (playing ? 1 : 0) + (making ? 1 : 0); }
+    // Under the lock: drops what waits and stops the line being made or played.
+    void cut() {
+        waiting.clear();
+        ready.clear();
+        ++generation;
+    }
+    // Under the lock.
+    void push(Line line) {
+        while (waiting.size() >= kMaxWaiting) waiting.pop_front();
+        waiting.push_back(std::move(line));
+        if (!worker.joinable()) worker = std::thread([this] { run(); });
+    }
 
     void setSpeaking(bool value) {
         if (speaking == value) return;
@@ -223,12 +260,14 @@ struct SpeechVoice::Impl {
             bool busy = false;
             {
                 std::unique_lock lock(mutex);
+                making = false;
                 settle();
                 // One line ahead of the player at most.
                 wake.wait(lock, [this] { return stop || (!waiting.empty() && ready.empty()); });
                 if (stop) break;
                 line = std::move(waiting.front());
                 waiting.pop_front();
+                making = true;
                 stillWaiting = waiting.size();
                 busy = playing;
                 wantedLanguage = language;
@@ -451,24 +490,74 @@ struct SpeechVoice::Impl {
     }
 };
 
+struct SpeechVoice::Impl {
+    SynthFactory factory;
+    SpeakingChanged onSpeaking;
+    std::mutex mutex; // lanes and the settings new lanes start with
+    std::vector<std::unique_ptr<SpeechLane>> lanes;
+    size_t lastLane = 0;
+    std::wstring language;
+    float volume = 1.0f;
+    bool normalize = false, stop = false;
+    // Lanes speaking now; only taken from a lane's own lock, never the other way.
+    std::mutex speakingMutex;
+    int speakingLanes = 0;
+
+    void laneSpeaking(bool value) {
+        std::lock_guard lock(speakingMutex);
+        const bool before = speakingLanes > 0;
+        speakingLanes = std::max(0, speakingLanes + (value ? 1 : -1));
+        if (before != (speakingLanes > 0) && onSpeaking) onSpeaking(speakingLanes > 0);
+    }
+    // Under mutex.
+    size_t addLane() {
+        auto lane = std::make_unique<SpeechLane>();
+        lane->factory = factory;
+        lane->onSpeaking = [this](bool value) { laneSpeaking(value); };
+        lane->language = language;
+        lane->volume = volume;
+        lane->normalize = normalize;
+        lanes.push_back(std::move(lane));
+        return lanes.size() - 1;
+    }
+    // Under mutex: where a line goes. The character already speaking keeps
+    // their lane (no one talks over themself); a line said while another
+    // character's line is still on screen gets a free lane; any other line
+    // follows the previous one.
+    size_t laneFor(const std::wstring& channel, bool together) {
+        if (!channel.empty())
+            for (size_t i = 0; i < lanes.size(); ++i) {
+                std::lock_guard lock(lanes[i]->mutex);
+                if (lanes[i]->channel == channel && lanes[i]->busy()) return i;
+            }
+        if (!together && lastLane < lanes.size()) return lastLane;
+        for (size_t i = 0; i < lanes.size(); ++i) {
+            std::lock_guard lock(lanes[i]->mutex);
+            if (!lanes[i]->busy()) return i;
+        }
+        if (lanes.size() < kMaxLanes) return addLane();
+        size_t best = lastLane, least = SIZE_MAX;
+        for (size_t i = 0; i < lanes.size(); ++i) {
+            std::lock_guard lock(lanes[i]->mutex);
+            if (lanes[i]->load() < least) least = lanes[i]->load(), best = i;
+        }
+        return best;
+    }
+};
+
 SpeechVoice::SpeechVoice(SynthFactory factory, SpeakingChanged onSpeaking) : p_(std::make_unique<Impl>()) {
     p_->factory = std::move(factory);
     p_->onSpeaking = std::move(onSpeaking);
 }
 
 SpeechVoice::~SpeechVoice() {
+    std::vector<std::unique_ptr<SpeechLane>> lanes;
     {
         std::lock_guard lock(p_->mutex);
         p_->stop = true;
-        p_->waiting.clear();
-        p_->ready.clear();
-        ++p_->generation;
+        lanes = std::move(p_->lanes);
     }
-    p_->wake.notify_all();
-    p_->playWake.notify_all();
-    if (p_->worker.joinable()) p_->worker.join();
-    // The worker starts the player under the lock; it has stopped by now.
-    if (p_->player.joinable()) p_->player.join();
+    lanes.clear(); // each lane joins its threads
 }
 
 std::wstring SpeechVoice::windowsVoiceNameFor(const std::wstring& language) {
@@ -482,11 +571,24 @@ std::wstring SpeechVoice::windowsVoiceNameFor(const std::wstring& language) {
 
 void SpeechVoice::setLanguage(std::wstring language) {
     std::lock_guard lock(p_->mutex);
-    p_->language = std::move(language);
+    p_->language = language;
+    for (auto& lane : p_->lanes) {
+        std::lock_guard laneLock(lane->mutex);
+        lane->language = language;
+    }
 }
 
-void SpeechVoice::setVolume(float volume) { p_->volume = std::clamp(volume, 0.0f, 1.0f); }
-void SpeechVoice::setNormalize(bool on) { p_->normalize = on; }
+void SpeechVoice::setVolume(float volume) {
+    std::lock_guard lock(p_->mutex);
+    p_->volume = std::clamp(volume, 0.0f, 1.0f);
+    for (auto& lane : p_->lanes) lane->volume = p_->volume;
+}
+
+void SpeechVoice::setNormalize(bool on) {
+    std::lock_guard lock(p_->mutex);
+    p_->normalize = on;
+    for (auto& lane : p_->lanes) lane->normalize = on;
+}
 
 namespace speechlevel {
 std::optional<double> loudnessDb(const std::vector<uint8_t>& format, const uint8_t* pcm, size_t bytes) {
@@ -609,30 +711,35 @@ std::vector<VoiceChoice> SpeechVoice::windowsVoices(const std::wstring& language
     return out;
 }
 
-void SpeechVoice::speak(std::wstring text, std::wstring voice, bool interrupt) {
+void SpeechVoice::speak(std::wstring text, std::wstring voice, bool interrupt, std::wstring channel, bool together) {
     if (text.empty()) return;
     if (text.size() > kMaxTextChars) text.resize(kMaxTextChars);
+    SpeechLane* lane = nullptr;
     {
         std::lock_guard lock(p_->mutex);
         if (p_->stop) return;
-        if (interrupt && (p_->playing || !p_->ready.empty() || !p_->waiting.empty())) {
+        if (interrupt)
             // A new line on screen: what is still being said is cut.
-            p_->waiting.clear();
-            p_->ready.clear();
-            ++p_->generation;
-        }
-        while (p_->waiting.size() >= kMaxWaiting) p_->waiting.pop_front();
-        p_->waiting.push_back({std::move(text), Clock::now(), std::move(voice)});
-        if (!p_->worker.joinable()) p_->worker = std::thread([impl = p_.get()] { impl->run(); });
+            for (auto& each : p_->lanes) {
+                std::lock_guard laneLock(each->mutex);
+                if (each->busy()) each->cut();
+            }
+        p_->lastLane = p_->laneFor(channel, together);
+        lane = p_->lanes[p_->lastLane].get();
+        std::lock_guard laneLock(lane->mutex);
+        lane->channel = std::move(channel);
+        lane->push({std::move(text), Clock::now(), std::move(voice)});
     }
-    p_->wake.notify_one();
+    // Lanes go only with the SpeechVoice, which is not destroyed during speak().
+    lane->wake.notify_one();
 }
 
 void SpeechVoice::cancel() {
     std::lock_guard lock(p_->mutex);
-    p_->waiting.clear();
-    p_->ready.clear();
-    ++p_->generation;
+    for (auto& lane : p_->lanes) {
+        std::lock_guard laneLock(lane->mutex);
+        lane->cut();
+    }
 }
 
 } // namespace veyra::ui

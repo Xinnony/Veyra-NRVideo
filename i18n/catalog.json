@@ -1486,6 +1486,20 @@
    "tr": "%1 sn"
   },
   {
+   "zh": "%1 重置额度",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "%1 重置額度",
+   "en": "resets on %1",
+   "ja": "%1 にリセット",
+   "ko": "%1 초기화",
+   "es": "se renueva el %1",
+   "fr": "renouvellement le %1",
+   "de": "wird am %1 zurückgesetzt",
+   "pt-BR": "renova em %1",
+   "ru": "обновление %1",
+   "tr": "%1 tarihinde yenilenir"
+  },
+  {
    "zh": "%1 项",
    "src": "qml/PlaylistWindow.qml",
    "zh-TW": "%1 項",
@@ -3936,6 +3950,20 @@
    "de": "ElevenLabs hat das Klonen der Stimme von %1 abgelehnt (Tarif oder Schlüsselrechte, HTTP %2)",
    "pt-BR": "O ElevenLabs recusou clonar a voz de %1 (plano ou permissões da chave, HTTP %2)",
    "ru": "ElevenLabs отказал в клонировании голоса %1 (тариф или права ключа, HTTP %2)"
+  },
+  {
+   "zh": "ElevenLabs 用量",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "ElevenLabs 用量",
+   "en": "ElevenLabs usage",
+   "ja": "ElevenLabs の使用量",
+   "ko": "ElevenLabs 사용량",
+   "es": "Consumo de ElevenLabs",
+   "fr": "Consommation ElevenLabs",
+   "de": "ElevenLabs-Verbrauch",
+   "pt-BR": "Consumo do ElevenLabs",
+   "ru": "Расход ElevenLabs",
+   "tr": "ElevenLabs kullanımı"
   },
   {
    "zh": "ElevenLabs（在线）",
@@ -11306,6 +11334,20 @@
    "pt-BR": "Botão de baixo",
    "ru": "Нижняя кнопка",
    "tr": "Alt düğme"
+  },
+  {
+   "zh": "下期账单 %1",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "下期帳單 %1",
+   "en": "next invoice: %1",
+   "ja": "次回の請求 %1",
+   "ko": "다음 청구액 %1",
+   "es": "próxima factura: %1",
+   "fr": "prochaine facture : %1",
+   "de": "nächste Rechnung: %1",
+   "pt-BR": "próxima fatura: %1",
+   "ru": "следующий счёт: %1",
+   "tr": "sonraki fatura: %1"
   },
   {
    "zh": "下次启动生效；超过屏幕时按屏幕缩小并居中",
@@ -24791,6 +24833,20 @@
    "tr": "Başarısız · yeniden denemek için tıklayın"
   },
   {
+   "zh": "套餐 %1",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "方案 %1",
+   "en": "plan: %1",
+   "ja": "プラン %1",
+   "ko": "요금제 %1",
+   "es": "plan: %1",
+   "fr": "forfait : %1",
+   "de": "Tarif: %1",
+   "pt-BR": "plano: %1",
+   "ru": "тариф: %1",
+   "tr": "plan: %1"
+  },
+  {
    "zh": "女",
    "src": "qml/Veyra/LiveTranslationDialog.qml",
    "zh-TW": "女",
@@ -30049,6 +30105,20 @@
    "pt-BR": "Ativo: o VFG Médio causou anteriormente uma falha de VRAM CUDA e agora é evitado automaticamente (mantendo Alto ou mudando para Baixo). Após atualizar o driver ou reiniciar a GPU, limpe o registro para tentar novamente.",
    "ru": "Активно: ранее VFG Средний вызвал сбой видеопамяти CUDA, поэтому этот режим автоматически обходится (сохраняется Высокий или используется Низкий). После обновления драйвера или перезапуска GPU можно очистить запись и повторить попытку.",
    "tr": "Etkin: VFG Orta daha önce bir CUDA VRAM hatasını tetiklediği için artık otomatik olarak atlanıyor (Yüksek korunuyor veya Düşük kullanılıyor). Sürücüyü güncelledikten veya GPU'yu yeniden başlattıktan sonra kaydı temizleyip tekrar deneyebilirsiniz."
+  },
+  {
+   "zh": "已用 %1 / %2 额度 · 剩余 %3",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "已用 %1 / %2 額度 · 剩餘 %3",
+   "en": "%1 / %2 credits used · %3 left",
+   "ja": "%1 / %2 クレジット使用 · 残り %3",
+   "ko": "%1 / %2 크레딧 사용 · %3 남음",
+   "es": "%1 / %2 créditos usados · quedan %3",
+   "fr": "%1 / %2 crédits utilisés · reste %3",
+   "de": "%1 / %2 Credits verbraucht · %3 übrig",
+   "pt-BR": "%1 / %2 créditos usados · restam %3",
+   "ru": "Израсходовано %1 / %2 кредитов · осталось %3",
+   "tr": "%1 / %2 kredi kullanıldı · %3 kaldı"
   },
   {
    "zh": "已登录",
@@ -42877,6 +42947,20 @@
    "ru": "Озвучка"
   },
   {
+   "zh": "朗读已发送 %1 个字符",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "朗讀已傳送 %1 個字元",
+   "en": "%1 characters sent for reading",
+   "ja": "読み上げに %1 文字送信",
+   "ko": "읽기용으로 %1자 전송",
+   "es": "%1 caracteres enviados para leer",
+   "fr": "%1 caractères envoyés à la lecture",
+   "de": "%1 Zeichen zum Vorlesen gesendet",
+   "pt-BR": "%1 caracteres enviados para leitura",
+   "ru": "Отправлено на озвучку символов: %1",
+   "tr": "Okuma için %1 karakter gönderildi"
+  },
+  {
    "zh": "朗读时的节目音量",
    "src": "qml/LiveTranslationDialog.qml",
    "zh-TW": "朗讀時的節目音量",
@@ -43989,6 +44073,20 @@
    "pt-BR": "Monitoramento local do áudio",
    "ru": "Локальное прослушивание",
    "tr": "Yerel ses izleme"
+  },
+  {
+   "zh": "本次启动以来用了 %1 额度",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "本次啟動以來用了 %1 額度",
+   "en": "%1 credits since Veyra started",
+   "ja": "今回の起動以降 %1 クレジット",
+   "ko": "이번 실행 이후 %1 크레딧",
+   "es": "%1 créditos desde que se abrió Veyra",
+   "fr": "%1 crédits depuis l'ouverture de Veyra",
+   "de": "%1 Credits seit dem Start von Veyra",
+   "pt-BR": "%1 créditos desde que o Veyra foi aberto",
+   "ru": "%1 кредитов с запуска Veyra",
+   "tr": "Veyra açıldığından beri %1 kredi"
   },
   {
    "zh": "本次导出使用 AMD FSR 超分",
@@ -46995,6 +47093,20 @@
    "ru": "Говорит · "
   },
   {
+   "zh": "正在读取 ElevenLabs 用量…",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "正在讀取 ElevenLabs 用量…",
+   "en": "Reading ElevenLabs usage…",
+   "ja": "ElevenLabs の使用量を読み込み中…",
+   "ko": "ElevenLabs 사용량을 읽는 중…",
+   "es": "Leyendo el consumo de ElevenLabs…",
+   "fr": "Lecture de la consommation ElevenLabs…",
+   "de": "ElevenLabs-Verbrauch wird gelesen…",
+   "pt-BR": "Lendo o consumo do ElevenLabs…",
+   "ru": "Чтение расхода ElevenLabs…",
+   "tr": "ElevenLabs kullanımı okunuyor…"
+  },
+  {
    "zh": "正在读取 ElevenLabs 语音…",
    "src": "src/ui/CharacterVoices.cpp",
    "zh-TW": "正在讀取 ElevenLabs 語音…",
@@ -47314,6 +47426,20 @@
    "pt-BR": "Normal",
    "ru": "Обычный",
    "tr": "Normal"
+  },
+  {
+   "zh": "此 API 密钥无权读取用量（请在 ElevenLabs 为密钥开启 User 读取权限）",
+   "src": "src/ui/CharacterVoices.cpp",
+   "zh-TW": "此 API 金鑰無權讀取用量（請在 ElevenLabs 為金鑰開啟 User 讀取權限）",
+   "en": "This API key cannot read usage (on ElevenLabs, give the key read access to User)",
+   "ja": "この API キーには使用量を読む権限がありません（ElevenLabs でキーの User 読み取り権限をオンにしてください）",
+   "ko": "이 API 키에는 사용량을 읽을 권한이 없습니다(ElevenLabs에서 키의 User 읽기 권한을 켜세요)",
+   "es": "Esta clave API no puede leer el consumo (en ElevenLabs, da a la clave acceso de lectura a User)",
+   "fr": "Cette clé API ne peut pas lire la consommation (sur ElevenLabs, donnez à la clé l'accès en lecture à User)",
+   "de": "Dieser API-Schlüssel darf den Verbrauch nicht lesen (geben Sie dem Schlüssel bei ElevenLabs Lesezugriff auf User)",
+   "pt-BR": "Esta chave de API não pode ler o consumo (no ElevenLabs, dê à chave acesso de leitura a User)",
+   "ru": "Этот API-ключ не может читать расход (в ElevenLabs дайте ключу доступ на чтение к User)",
+   "tr": "Bu API anahtarı kullanımı okuyamıyor (ElevenLabs'te anahtara User okuma izni verin)"
   },
   {
    "zh": "此前检测到当前显卡和驱动运行 VFG 中档时触发 CUDA 显存访问错误，已自动避开中档（保留高档或改用低档）。更新驱动或重启显卡设备后可清除记录重试。",

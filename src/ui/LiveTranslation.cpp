@@ -818,7 +818,10 @@ void LiveTranslation::rebuildElevenLabs() {
     if (!characters_.elevenKeySaved() || characters_.elevenDefaultVoice().isEmpty()) return;
     const auto key = characters_.elevenKey();
     const auto voice = characters_.elevenDefaultVoice().toStdWString();
-    eleven_ = std::make_unique<SpeechVoice>([key, voice] { return elevenlabs::makeSynth(key, voice); }, [this](bool speaking) {
+    // Every lane counts what it reads in the same usage counter.
+    eleven_ = std::make_unique<SpeechVoice>([key, voice, sent = characters_.elevenSent()] {
+        return elevenlabs::makeSynth(key, voice, sent);
+    }, [this](bool speaking) {
         QMetaObject::invokeMethod(this, [this, speaking] { setVoiceSpeaking(speaking); }, Qt::QueuedConnection);
     });
     eleven_->setLanguage(targetLanguage_.toStdWString());
@@ -835,42 +838,39 @@ void LiveTranslation::speakLine(const QString& line, qint64 endUs) {
 }
 
 void LiveTranslation::speakWith(const QString& line, const QString& windowsVoice, const QString& elevenVoice,
-                                const QString& piperVoice, bool preview, bool interrupt) {
+                                const QString& piperVoice, bool preview, bool interrupt,
+                                const QString& channel, bool together) {
     const auto text = line.trimmed();
     if (text.isEmpty() || (!preview && (!voiceEnabled_ || !enabled_))) return;
     // A preview replaces the one still playing (trying voices one after the other).
     if (preview) interrupt = true;
-    if (useElevenLabs()) eleven_->speak(text.toStdWString(), elevenVoice.toStdWString(), interrupt);
+    if (useElevenLabs()) eleven_->speak(text.toStdWString(), elevenVoice.toStdWString(), interrupt,
+                                        channel.toStdWString(), together);
     else if (usePiper() && (preview || (voiceEnabled_ && enabled_))) {
         // Piper runs while translation reads aloud; a preview starts it for a minute.
         if (preview && !(voiceEnabled_ && enabled_)) {
             piper_.setActive(true);
             piperPreview_.start();
         }
-        piper_.speak(text, piperVoice, interrupt);
+        piper_.speak(text, piperVoice, interrupt, channel, together);
     }
-    else voice_->speak(text.toStdWString(), windowsVoice.toStdWString(), interrupt);
+    else voice_->speak(text.toStdWString(), windowsVoice.toStdWString(), interrupt, channel.toStdWString(), together);
 }
 
-void LiveTranslation::readScreenLine(const QString& text) {
-    // OCR repeats a line with small changes, and some games type a line out
-    // word by word: read only what was not read yet. The line is split by
-    // speaker first, so the rest of a growing line keeps its speaker's voice.
+void LiveTranslation::readScreenLine(const QString& text, bool translated) {
+    // OCR repeats a line with small changes, some games type a line out word
+    // by word, and a subtitle moves when another one joins or leaves it: read
+    // only the sentences not read while they were on screen. The line is split
+    // by speaker first, so each part keeps its speaker's voice.
     const auto simple = text.simplified();
-    QString letters;
-    for (const QChar c : simple)
-        if (c.isLetterOrNumber()) letters += c.toLower();
-    if (letters.isEmpty() || letters == screenSpoken_) return;
-    qsizetype cut = 0;
-    if (!screenSpoken_.isEmpty() && letters.startsWith(screenSpoken_)) {
-        // The already-read start ends after the last letter it covered.
-        qsizetype seen = 0;
-        for (qsizetype i = 0; i < simple.size() && seen < screenSpoken_.size(); ++i)
-            if (simple[i].isLetterOrNumber()) { ++seen; cut = i + 1; }
+    const qint64 now = clock_.elapsed();
+    if (ScreenLineMemory::letters(simple).isEmpty()) {
+        screenMemory_.gone(now);
+        return;
     }
-    screenSpoken_ = letters;
     const auto parts = characters_.splitKnownSpeakers(simple);
-    if (cut == 0) {
+    const auto heard = screenMemory_.read(parts, now, [this](const QString& letters) { return characters_.isName(letters); });
+    if (heard.newLine) {
         // A new line: the previous one ended now. Its audio belongs to its
         // speaker when one character said all of it.
         finishCloneLine();
@@ -885,21 +885,20 @@ void LiveTranslation::readScreenLine(const QString& text) {
     bool spoke = false;
     // A new line on screen may cut what is still being said (option); the
     // later parts of the same line queue behind its first part.
-    bool interrupt = voiceInterrupt_ && cut == 0;
-    for (const auto& part : parts) {
-        if (part.to <= cut) continue;
-        const bool fresh = part.textFrom >= cut;
-        auto said = fresh ? part.text : simple.mid(cut, part.to - cut).trimmed();
-        while (!said.isEmpty() && !said.front().isLetterOrNumber()) said.remove(0, 1);
-        if (said.isEmpty()) continue;
-        if (!part.speaker.isEmpty()) characters_.heardName(part.speaker, part.text, fresh ? QString{} : said);
+    bool interrupt = voiceInterrupt_ && heard.newLine;
+    for (const auto& piece : heard.pieces) {
+        auto said = piece.text;
+        if (!piece.speaker.isEmpty()) characters_.heardName(piece.speaker, piece.line, piece.fresh ? QString{} : said);
         // The name is read once, where the character's line starts.
-        if (readNames_ && fresh && !part.speaker.isEmpty()) said = part.speaker + QStringLiteral(", ") + said;
-        speakWith(said, characters_.windowsVoiceNamed(part.speaker), characters_.elevenVoiceNamed(part.speaker),
-                  characters_.piperVoiceNamed(part.speaker), false, std::exchange(interrupt, false));
+        if (readNames_ && piece.fresh && !piece.speaker.isEmpty()) said = piece.speaker + QStringLiteral(", ") + said;
+        // A character whose line comes while another one's is still on screen
+        // speaks at the same time; their next lines follow their own.
+        speakWith(said, characters_.windowsVoiceNamed(piece.speaker), characters_.elevenVoiceNamed(piece.speaker),
+                  characters_.piperVoiceNamed(piece.speaker), false, std::exchange(interrupt, false),
+                  ScreenLineMemory::letters(piece.speaker), piece.together);
         spoke = true;
     }
-    if (spoke) setStatus(tr("正在朗读游戏字幕"));
+    if (spoke && !translated) setStatus(tr("正在朗读游戏字幕"));
 }
 
 void LiveTranslation::updateCloneRecorder() {
@@ -1029,7 +1028,7 @@ void LiveTranslation::acceptScreenLine(const QString& text) {
     if (voiceOnlyActive()) {
         screenCurrent_ = text;
         if (text.isEmpty()) finishCloneLine(); // the subtitle went away: the line is over
-        readScreenLine(text);
+        readScreenLine(text, false);
         return;
     }
     const qint64 now = clock_.elapsed();
@@ -1040,6 +1039,7 @@ void LiveTranslation::acceptScreenLine(const QString& text) {
     screenRetryAt_ = 0;
     if (text.isEmpty()) {
         screenSequence_ = 0;
+        screenMemory_.gone(now);
         return;
     }
     screenSequence_ = ++screenLine_;
@@ -1234,7 +1234,9 @@ void LiveTranslation::displayTranslation(const Work& work, QString translation) 
     const auto now = clock_.elapsed();
     if (work.screenStart >= 0) {
         const auto readMs = std::clamp<qint64>(1000 + 40 * std::max(work.sentence.text.size(), translation.size()), 1200, 3500);
-        speakLine(translation);
+        // Read as game subtitles are: without the "Name:" in front, in the
+        // character's voice, and only the sentences not read yet.
+        if (voiceEnabled_) readScreenLine(translation, true);
         screenPresenter_.ready(work.id, work.screenStart, {work.sentence.text, std::move(translation)}, now, readMs);
         stepScreenPresenter();
         return;
@@ -1295,7 +1297,7 @@ void LiveTranslation::resetCaption() {
     queue_.clear();
     context_.clear();
     screenCurrent_.clear();
-    screenSpoken_.clear();
+    screenMemory_.clear();
     cloneSpeaker_.clear();
     screenSequence_ = screenRequested_ = 0;
     screenRetries_ = 0;

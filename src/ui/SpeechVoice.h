@@ -110,7 +110,13 @@ public:
     // line is skipped when newer ones wait, and backlog reads faster, so the
     // voice stays close to the picture. voice: engine-specific key (character
     // voice), empty for the default. interrupt: cut whatever is still being said.
-    void speak(std::wstring text, std::wstring voice = {}, bool interrupt = false);
+    // channel: who says the line (a character's name, empty when unknown); a
+    // character still speaking says their next line after the current one.
+    // together: the line is said while another character's line is still on
+    // screen, so it plays at once, over what is being said (up to three voices
+    // at the same time) instead of waiting for it.
+    void speak(std::wstring text, std::wstring voice = {}, bool interrupt = false,
+               std::wstring channel = {}, bool together = false);
     // Drops everything queued and stops the line being played.
     void cancel();
 

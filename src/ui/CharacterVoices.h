@@ -15,17 +15,20 @@
 #include "AsrModels.h"
 
 #include <QAbstractListModel>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace veyra::ui {
+namespace elevenlabs { struct Usage; }
 class CharacterVoices;
 class SpeechVoice;
 
@@ -89,6 +92,15 @@ class CharacterVoices final : public QObject {
     Q_PROPERTY(QVariantList piperVoices READ piperVoices NOTIFY changed)
     Q_PROPERTY(QString elevenDefaultVoice READ elevenDefaultVoice WRITE setElevenDefaultVoice NOTIFY changed)
     Q_PROPERTY(QString elevenStatus READ elevenStatus NOTIFY changed)
+    // ElevenLabs usage. Text: the account's credits this billing period (read
+    // from its subscription at start, after lines were read, and on refresh) or
+    // why they are not known. Detail: the credits used since Veyra started, the
+    // characters it had read, the reset date, the plan and the next invoice.
+    // Fraction: used / limit, -1 while not known.
+    Q_PROPERTY(QString elevenUsageText READ elevenUsageText NOTIFY usageChanged)
+    Q_PROPERTY(QString elevenUsageDetail READ elevenUsageDetail NOTIFY usageChanged)
+    Q_PROPERTY(double elevenUsageFraction READ elevenUsageFraction NOTIFY usageChanged)
+    Q_PROPERTY(bool elevenUsageBusy READ elevenUsageBusy NOTIFY usageChanged)
     // New characters get a voice of their gender that no other character uses yet
     // (Windows: also the same voice lower or higher). A voice picked by hand stays.
     Q_PROPERTY(bool autoVoices READ autoVoices WRITE setAutoVoices NOTIFY changed)
@@ -210,16 +222,29 @@ public:
     void setElevenDefaultVoice(const QString& id);
     QString elevenStatus() const { return elevenStatus_; }
     QString elevenVoiceName(const QString& id) const;
+    Q_INVOKABLE void refreshElevenUsage();
+    QString elevenUsageText() const;
+    QString elevenUsageDetail() const;
+    double elevenUsageFraction() const;
+    bool elevenUsageBusy() const { return usage_.busy; }
+    // Handed to the ElevenLabs voices: what they read is counted there.
+    const std::shared_ptr<elevenlabs::Usage>& elevenSent() const { return elevenSent_; }
 
     // A game subtitle split by speaker: "Jason: Move! Lucia: Go." gives two
     // parts. Text before any name (or with none) has an empty speaker.
     // from/to: where the part (its name tag included) is in subtitle.simplified();
     // textFrom: where its text starts there.
     struct SpokenPart { QString speaker, text; qsizetype from = 0, to = 0, textFrom = 0; };
-    static std::vector<SpokenPart> splitSpeakers(const QString& subtitle);
+    // known: a known character's name. "Name:" in the middle of a line (two
+    // subtitles read as one, the first without its final mark) is a name when
+    // known, or when written in capitals before a capitalised word.
+    static std::vector<SpokenPart> splitSpeakers(const QString& subtitle,
+                                                 const std::function<bool(const QString&)>& known = {});
     // As splitSpeakers, and a line that starts with the name of a known
     // character without the colon (the OCR missed it) is theirs too.
     std::vector<SpokenPart> splitKnownSpeakers(const QString& subtitle) const;
+    // The name of a known character ("JASON", "jason", "Jason.").
+    bool isName(const QString& text) const { return voiceNamed(text) != nullptr; }
     // From game subtitles: the line was said by this name. Finds or adds the
     // named voice (no fingerprint) and makes it the current speaker.
     // newText: the part of the line not seen before (a line that grows), for the
@@ -247,6 +272,7 @@ signals:
     void previewRequested(const QString& text, const QString& windowsVoice, const QString& elevenVoice, const QString& piperVoice);
     void previewChanged();
     void remixChanged();
+    void usageChanged();
     // Silence the speech voices now (a preview was stopped).
     void stopSpeechRequested();
 
@@ -325,6 +351,21 @@ private:
     int cloneAfter_ = 20, cloneSeconds_ = 120;
     QString lastSpeaker_, elevenDefault_, elevenStatus_;
     std::string elevenKey_;
+    // Usage: the subscription as last read, and when to read it again.
+    struct ElevenUsage {
+        bool known = false, busy = false;
+        qint64 used = 0, limit = 0, resetAt = 0;    // credits; reset: Unix seconds (0 = none)
+        qint64 first = -1, carried = 0;             // credits at the first read; used in past billing periods
+        QString tier, invoice, error;
+        int64_t seenCharacters = 0, readCharacters = -1; // at the last tick; at the last read
+        qint64 changedAt = 0, readAt = 0;           // ms on clock
+        int generation = 0;                         // a reply for a key replaced meanwhile is dropped
+    } usage_;
+    std::shared_ptr<elevenlabs::Usage> elevenSent_;
+    QElapsedTimer usageClock_;
+    QTimer usageTick_;
+    void usageTick();
+    void stopUsage();
     double lastScore_ = 0.0;
     int threshold_ = 50;
     int nextId_ = 1, nextNumber_ = 1, currentId_ = -1, playingId_ = -1, pendingPlayId_ = -1;

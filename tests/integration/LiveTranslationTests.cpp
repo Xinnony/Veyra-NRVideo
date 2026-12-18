@@ -21,8 +21,11 @@
 #include <QTest>
 #include <QThread>
 #include <QTimer>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <memory>
+#include <thread>
 
 using veyra::ui::LiveTranslation;
 
@@ -441,6 +444,108 @@ void speakerSplitChecks() {
           "a part knows where its name and its text are");
 }
 
+// Game subtitles read aloud: a subtitle that moves or is joined by another one
+// is not read twice, and a name caught alone is not read.
+void screenMemoryChecks() {
+    using veyra::ui::CharacterVoices;
+    using veyra::ui::ScreenLineMemory;
+    ScreenLineMemory memory;
+    const auto read = [&](const char* text, qint64 at, const ScreenLineMemory::IsName& isName = {}) {
+        return memory.read(CharacterVoices::splitSpeakers(QString::fromUtf8(text)), at, isName);
+    };
+    auto heard = read("Jason : Bouge de là !", 0);
+    check(heard.newLine && heard.pieces.size() == 1 && heard.pieces[0].speaker == QStringLiteral("Jason") &&
+          heard.pieces[0].text == QStringLiteral("Bouge de là !") && heard.pieces[0].fresh && !heard.pieces[0].together,
+          "a first subtitle is read");
+    heard = read("Jason : Bouge de là ! Lucia : Non, attends.", 300);
+    check(!heard.newLine && heard.pieces.size() == 1 && heard.pieces[0].speaker == QStringLiteral("Lucia") &&
+          heard.pieces[0].text == QStringLiteral("Non, attends.") && heard.pieces[0].together,
+          "a second subtitle is read at the same time as the first one");
+    heard = read("Lucia : Non, attends. Jason : Bouge de la !", 600);
+    check(heard.pieces.empty(), "subtitles that swap places and read a little differently are not read again");
+    heard = read("Lucia : Non, attends.", 900);
+    check(heard.pieces.empty(), "the subtitle left alone when the other one goes is not read again");
+    memory.gone(1200);
+    heard = read("Lucia : Non, attends.", 2000);
+    check(heard.pieces.empty(), "a subtitle back after a blink of the reader is not read again");
+    memory.gone(2100);
+    heard = read("Lucia : Non, attends.", 2100 + ScreenLineMemory::forgetMs + 100);
+    check(heard.newLine && heard.pieces.size() == 1, "the same line seconds after it left the screen is read again");
+    heard = read("Je vais au", 20000);
+    heard = read("Je vais au marché. Viens.", 20300);
+    check(heard.pieces.size() == 1 && heard.pieces[0].text == QStringLiteral("marché. Viens.") && !heard.pieces[0].fresh,
+          "a line typed out word by word reads only its new words");
+    const auto lucia = [](const QString& letters) { return letters == QStringLiteral("lucia"); };
+    heard = read("Bouge ! Lucia", 30000, lucia);
+    check(heard.pieces.size() == 1 && heard.pieces[0].text == QStringLiteral("Bouge !"), "a name caught before its colon is not read");
+    heard = read("Bouge ! Lucia : Attends-moi.", 30300, lucia);
+    check(heard.pieces.size() == 1 && heard.pieces[0].speaker == QStringLiteral("Lucia") &&
+          heard.pieces[0].text == QStringLiteral("Attends-moi."), "the name's line is read once its colon shows");
+    heard = read("Marc : Non.", 30600);
+    heard = read("Marc : Non. Lucia : Non.", 30900);
+    check(heard.pieces.size() == 1 && heard.pieces[0].speaker == QStringLiteral("Lucia"),
+          "the same words from another character are read");
+    check(ScreenLineMemory::similar(QStringLiteral("bougedela"), QStringLiteral("bougedelà")) &&
+          !ScreenLineMemory::similar(QStringLiteral("oui"), QStringLiteral("qui")), "OCR differences, not other words, are alike");
+    // Two subtitles read as one, the first without its final mark.
+    const auto known = [](const QString& name) { return name.compare(QStringLiteral("Lucia"), Qt::CaseInsensitive) == 0; };
+    auto parts = CharacterVoices::splitSpeakers(QStringLiteral("Jason : Bouge Lucia : Viens"), known);
+    check(parts.size() == 2 && parts[0].text == QStringLiteral("Bouge") && parts[1].speaker == QStringLiteral("Lucia") &&
+          parts[1].text == QStringLiteral("Viens"), "a known name in the middle of a line starts its own part");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("Jason : Bouge LUCIA : Viens"));
+    check(parts.size() == 2 && parts[1].speaker == QStringLiteral("LUCIA") && parts[0].text == QStringLiteral("Bouge"),
+          "a name in capitals in the middle of a line starts its own part");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("Marc : Non. Lucia : Non."));
+    check(parts.size() == 2 && parts[0].text == QStringLiteral("Non.") && parts[1].speaker == QStringLiteral("Lucia"),
+          "a name right after a sentence ending in a dot starts its own part");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("M. Dupont : Entrez."));
+    check(parts.size() == 1 && parts[0].speaker == QStringLiteral("M. Dupont"), "a title with a dot stays in the name");
+    parts = CharacterVoices::splitSpeakers(QStringLiteral("Il est parti vers Paris: la gare"));
+    check(parts.size() == 1 && parts[0].speaker.isEmpty(), "a place before a colon in a sentence is not a name");
+}
+
+std::vector<uint8_t> speechFormat();
+
+// Which lines are said at the same time, seen through a synth that counts the
+// lines it is making at once (each lane makes its own lines).
+void speechLaneChecks() {
+    using namespace veyra::ui;
+    struct Counter { std::atomic<int> now{0}, most{0}, made{0}; };
+    class SlowSynth final : public SpeechSynth {
+    public:
+        explicit SlowSynth(std::shared_ptr<Counter> counter) : counter_(std::move(counter)) {}
+        bool setLanguage(const std::wstring&) override { return true; }
+        bool setVoice(const std::wstring&) override { return true; }
+        std::optional<SpeechAudio> synthesize(const std::wstring&, double) override {
+            const int now = ++counter_->now;
+            for (int most = counter_->most; now > most && !counter_->most.compare_exchange_weak(most, now);) {}
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            --counter_->now;
+            ++counter_->made;
+            SpeechAudio audio;
+            audio.format = speechFormat();
+            audio.pcm.assign(882, 0); // 20 ms of silence
+            return audio;
+        }
+    private:
+        std::shared_ptr<Counter> counter_;
+    };
+    const auto mostAtOnce = [](auto&& say) {
+        auto counter = std::make_shared<Counter>();
+        SpeechVoice voice([counter] { return std::make_unique<SlowSynth>(counter); }, {});
+        voice.setVolume(0.0f);
+        say(voice);
+        for (int i = 0; i < 300 && counter->made < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return counter->made == 2 ? counter->most.load() : -1;
+    };
+    check(mostAtOnce([](SpeechVoice& v) { v.speak(L"un", {}, false, L"jason"); v.speak(L"deux", {}, false, L"lucia", true); }) == 2,
+          "a line said while another character's is on screen is said at the same time");
+    check(mostAtOnce([](SpeechVoice& v) { v.speak(L"un", {}, false, L"jason"); v.speak(L"deux", {}, false, L"lucia"); }) == 1,
+          "lines that follow each other are said one after the other");
+    check(mostAtOnce([](SpeechVoice& v) { v.speak(L"un", {}, false, L"jason"); v.speak(L"deux", {}, false, L"jason", true); }) == 1,
+          "a character does not talk over themself");
+}
+
 void voiceKeyChecks() {
     using namespace veyra::ui;
     VoiceTune tune;
@@ -855,6 +960,8 @@ int main(int argc, char** argv) {
     }
     const auto root = args.at(1);
     speakerSplitChecks();
+    screenMemoryChecks();
+    speechLaneChecks();
     voiceKeyChecks();
     speechLevelChecks();
     genderChecks();
