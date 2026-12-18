@@ -137,16 +137,20 @@ DialogLayer {
     // Piper runs while this dialog is open, so its voices load in the background.
     readonly property bool piperWarm: shown && piperEngine
     onPiperWarmChanged: if (translation) translation.setVoicesWarm(piperWarm)
+    // Veyra's own ElevenLabs voices (clone: cloned from a character, or its accent
+    // remix) have no language on the service. They are made to read this game's
+    // lines in the target language, so every language filter keeps them.
     function voicesFor(language) {
         return allVoiceChoices.filter(v => v.id === "" || (
-            (language === "" || (v.languages || []).indexOf(language) >= 0) &&
+            (language === "" || v.clone === true || (v.languages || []).indexOf(language) >= 0) &&
             (voiceGenderFilter === 0 || v.gender === voiceGenderFilter)))
     }
     readonly property var filteredVoiceChoices: {
         const language = voiceLanguageFilter === "target" ? targetPrimary : voiceLanguageFilter
         const list = voicesFor(language)
         // ElevenLabs voices often list no language: the target filter then shows them all.
-        const shown = list.length <= 1 && voiceLanguageFilter === "target" ? voicesFor("") : list
+        const shown = list.every(v => v.id === "" || v.clone === true) && voiceLanguageFilter === "target"
+            ? voicesFor("") : list
         return withBadges(shown)
     }
     // Badges: the voice's region ("fr-FR" -> FR, "en" -> EN) and ♂ / ♀ when its gender is known.

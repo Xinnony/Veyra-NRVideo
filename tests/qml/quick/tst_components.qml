@@ -238,6 +238,36 @@ Item {
         name: "Components"
         when: windowShown
 
+        function test_liveTranslationVeyraVoicesInEveryLanguageFilter() {
+            const host = createTemporaryObject(liveTranslationFixture, root)
+            const dialog = findChild(host, "live-translation-dialog")
+            tryCompare(dialog, "shown", true)
+            const engine = dialog.translation.voiceEngine, language = dialog.translation.targetLanguage
+            const voices = dialog.chars.elevenVoices
+            dialog.translation.voiceEngine = 2
+            dialog.translation.targetLanguage = "fr"
+            // Veyra's clones have no language on ElevenLabs; they still show under every language.
+            dialog.chars.elevenVoices = [
+                {id: "fr1", label: "Claire", gender: 2, languages: ["fr"], locale: "fr-FR"},
+                {id: "en1", label: "Adam", gender: 1, languages: ["en"], locale: "en-US"},
+                {id: "v1", label: "Veyra · Jason", gender: 1, languages: [], clone: true}]
+            const ids = () => dialog.filteredVoiceChoices.map(v => v.id).join(",")
+            dialog.voiceLanguageFilter = "target"
+            compare(ids(), ",fr1,v1")
+            dialog.voiceLanguageFilter = "de"
+            compare(ids(), ",v1")
+            dialog.voiceLanguageFilter = "target"
+            dialog.voiceGenderFilter = 2
+            compare(ids(), ",fr1")
+            dialog.voiceGenderFilter = 0
+            // No voice of the target language: the target filter shows them all.
+            dialog.translation.targetLanguage = "ja"
+            compare(ids(), ",fr1,en1,v1")
+            dialog.chars.elevenVoices = voices
+            dialog.translation.targetLanguage = language
+            dialog.translation.voiceEngine = engine
+        }
+
         function test_liveTranslationChoicesFitNarrowDialog() {
             const host = createTemporaryObject(liveTranslationFixture, root)
             verify(host !== null)

@@ -861,6 +861,22 @@ void CharacterVoices::setGender(int row, int value) {
     assignVoices(v);
     refreshRow(row);
     save();
+    // Its cloned voices take its gender in the voice lists.
+    if (!v.clonedVoice.isEmpty() || !v.remixedVoice.isEmpty()) emit changed();
+}
+
+QVariantList CharacterVoices::elevenVoices() const {
+    QVariantList out = elevenVoices_;
+    for (auto& entry : out) {
+        auto m = entry.toMap();
+        if (!m.value(QStringLiteral("clone")).toBool() || m.value(QStringLiteral("gender")).toInt() != 0) continue;
+        const auto id = m.value(QStringLiteral("id")).toString();
+        const auto owner = std::ranges::find_if(voices_, [&](const Voice& v) { return v.clonedVoice == id || v.remixedVoice == id; });
+        if (owner == voices_.end()) continue;
+        m.insert(QStringLiteral("gender"), genderOf(*owner));
+        entry = m;
+    }
+    return out;
 }
 
 void CharacterVoices::setTune(int row, double pitch, double rate, double stability, double style) {

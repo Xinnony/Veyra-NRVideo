@@ -216,7 +216,10 @@ public:
     Q_INVOKABLE bool saveElevenKey(const QString& key);
     Q_INVOKABLE void forgetElevenKey();
     Q_INVOKABLE void refreshElevenVoices();
-    QVariantList elevenVoices() const { return elevenVoices_; }
+    // [{id, label, gender, languages, locale, clone}]. Veyra's own voices (clone:
+    // cloned from a character, or its accent remix) have no gender on the
+    // service: they are given their character's.
+    QVariantList elevenVoices() const;
     QString elevenDefaultVoice() const { return elevenDefault_; }
     void setElevenDefaultVoice(const QString& id);
     QString elevenStatus() const { return elevenStatus_; }
