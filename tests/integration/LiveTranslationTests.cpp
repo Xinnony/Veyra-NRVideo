@@ -3,6 +3,7 @@
 #include "../../src/ui/AsrProtocol.h"
 #include "../../src/ui/AsrWorker.h"
 #include "../../src/ui/SpeakerGender.h"
+#include "../../src/ui/CloneAudioStore.h"
 #include <numbers>
 #include <algorithm>
 #include <cmath>
@@ -930,6 +931,40 @@ void localChecks(const QString& root, bool download) {
 }
 }
 
+// Clone audio on disk: kept per character, found again after a restart,
+// bounded oldest first, moved with a rename.
+void cloneStoreChecks(const QString& root) {
+    using veyra::ui::CloneAudioStore;
+    QDir(root).removeRecursively();
+    const auto clip = [](int value, size_t samples) { return std::vector<int16_t>(samples, int16_t(value)); };
+    // One second is a 32 044-byte WAV: room for five.
+    CloneAudioStore store(root, 5 * 32044 + 100);
+    const auto first = store.add(QStringLiteral("Jason"), clip(1, 16000));
+    const auto second = store.add(QStringLiteral("JASON."), clip(2, 16000));
+    store.add(QStringLiteral("Lucia"), clip(3, 16000));
+    const auto jason = store.load(QStringLiteral("jason"));
+    check(!first.isEmpty() && jason.size() == 2 && jason[0].pcm == clip(1, 16000) && jason[1].pcm == clip(2, 16000),
+          "clone clips are kept on disk per character, oldest first");
+    check(CloneAudioStore(root, 1 << 30).load(QStringLiteral("Lucia")).size() == 1,
+          "the clips are found again by a new store on the same folder (Veyra restarted)");
+    check(CloneAudioStore::readWav(CloneAudioStore::wav(clip(7, 10))) == clip(7, 10) &&
+              CloneAudioStore::readWav(QByteArrayLiteral("RIFF\0\0\0\0WAVEjunk")).empty(),
+          "clone clips are plain 16 kHz mono WAV files");
+    check(store.add(QStringLiteral("..."), clip(1, 100)).isEmpty(), "a name without letters keeps no clip");
+    QStringList evicted;
+    for (int i = 0; i < 4; ++i) store.add(QStringLiteral("Kyle"), clip(10 + i, 16000), &evicted);
+    check(evicted == QStringList{first, second} && !QFile::exists(first) && store.bytes() <= store.maxBytes() &&
+              !QFileInfo::exists(store.folder(QStringLiteral("Jason"))),
+          "past its size limit the store lets the oldest clips go, whoever they belong to");
+    const auto moved = store.rename(QStringLiteral("Kyle"), QStringLiteral("Lucia"));
+    check(moved.size() == 4 && store.load(QStringLiteral("Kyle")).empty() && store.load(QStringLiteral("Lucia")).size() == 5 &&
+              QFile::exists(moved.front().second) && !QFile::exists(moved.front().first),
+          "renaming a character moves its clips next to the new name's");
+    store.remove(moved.back().second);
+    store.clear(QStringLiteral("Lucia"));
+    check(store.load(QStringLiteral("Lucia")).empty() && store.bytes() == 0, "a character's clips can be cleared");
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
@@ -962,6 +997,7 @@ int main(int argc, char** argv) {
     speakerSplitChecks();
     screenMemoryChecks();
     speechLaneChecks();
+    cloneStoreChecks(QDir(root).filePath(QStringLiteral("clone-audio")));
     voiceKeyChecks();
     speechLevelChecks();
     genderChecks();

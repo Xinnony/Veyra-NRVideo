@@ -47,6 +47,9 @@ constexpr size_t goodClipSamples = size_t(asr::sampleRate) * 6 / 5;
 constexpr int maxCloneSecondsValue = 300;
 constexpr size_t maxCloneSamples = size_t(asr::sampleRate) * maxCloneSecondsValue;
 constexpr size_t maxCloneClips = 300;
+// Every character's clips on disk together (about 54 minutes at 16 kHz mono):
+// past it the oldest go first.
+constexpr qint64 maxCloneDiskBytes = 100ll * 1024 * 1024;
 constexpr int manualCloneSeconds = 10;
 // Names of the voices Veyra clones on the account ("Veyra · Jason").
 const QString clonePrefix = QStringLiteral("Veyra \u00b7 ");
@@ -203,6 +206,7 @@ QHash<int, QByteArray> VoiceListModel::roleNames() const {
 
 CharacterVoices::CharacterVoices(const QString& dataDirectory, QObject* parent)
     : QObject(parent), file_(QDir(dataDirectory).filePath(QStringLiteral("live-characters.json"))),
+      cloneAudio_(QDir(dataDirectory).filePath(QStringLiteral("live-clone-audio")), maxCloneDiskBytes),
       assets_(asr::root(dataDirectory), asr::speakerAssets()), clipSlot_(std::make_shared<ClipSlot>()) {
     connect(&assets_, &ModelAssets::changed, this, &CharacterVoices::changed);
     previewGuard_.setSingleShot(true);
@@ -284,6 +288,7 @@ void CharacterVoices::load() {
         v.piperVoice = object.value(QStringLiteral("piperVoice")).toString().left(32);
         v.clonedVoice = object.value(QStringLiteral("clonedVoice")).toString().left(64);
         v.remixedVoice = object.value(QStringLiteral("remixedVoice")).toString().left(64);
+        v.reclone = !v.clonedVoice.isEmpty() && object.value(QStringLiteral("reclone")).toBool();
         for (const auto& value : object.value(QStringLiteral("embedding")).toArray()) v.embedding.push_back(float(value.toDouble()));
         normalize(v.embedding);
         // A key with tuning ("id#pitch=0.85", from the first automatic voices) becomes id + tuning.
@@ -305,6 +310,19 @@ void CharacterVoices::load() {
         if (!v.name.isEmpty() && voices_.size() < size_t(maxVoices))
             voices_.push_back(std::move(v));
     }
+    // The clips gathered before Veyra closed. A cloned character records no
+    // more (unless a new clone was asked for): anything left of it goes.
+    for (auto& v : voices_) {
+        if (!v.clonedVoice.isEmpty() && !v.reclone) {
+            cloneAudio_.clear(v.name);
+            continue;
+        }
+        for (auto& clip : cloneAudio_.load(v.name)) {
+            v.cloneSamples += clip.pcm.size();
+            v.cloneClips.push_back({std::move(clip.pcm), clip.file});
+        }
+        trimCloneClips(v);
+    }
 }
 
 // Only named voices are kept between runs; detected ones are per session.
@@ -319,7 +337,7 @@ void CharacterVoices::save() const {
                                 {"male", std::round(v.male * 100.0) / 100.0}, {"female", std::round(v.female * 100.0) / 100.0},
                                 {"autoVoice", v.autoVoice}, {"pitch", v.pitch}, {"rate", v.rate},
                                 {"stability", v.stability}, {"style", v.style}, {"gain", v.gain}, {"piperVoice", v.piperVoice},
-                                {"clonedVoice", v.clonedVoice}, {"remixedVoice", v.remixedVoice}});
+                                {"clonedVoice", v.clonedVoice}, {"remixedVoice", v.remixedVoice}, {"reclone", v.reclone}});
     }
     QSaveFile file(file_);
     if (!file.open(QIODevice::WriteOnly)) return;
@@ -693,13 +711,19 @@ void CharacterVoices::renameVoice(int row, const QString& name) {
             if (!into.clonedVoice.isEmpty()) into.elevenVoice = into.clonedVoice;
         }
         if (into.remixedVoice.isEmpty()) into.remixedVoice = from.remixedVoice;
-        for (auto& c : from.cloneClips) {
-            into.cloneSamples += c.size();
-            into.cloneClips.push_back(std::move(c));
-        }
-        while (into.cloneClips.size() > 1 && (into.cloneSamples > maxCloneSamples || into.cloneClips.size() > maxCloneClips)) {
-            into.cloneSamples -= into.cloneClips.front().size();
-            into.cloneClips.pop_front();
+        // Its clips join the other's, on disk too; a cloned character takes none.
+        if (!into.clonedVoice.isEmpty() && !into.reclone) {
+            clearCloneClips(from);
+        } else {
+            if (!from.name.isEmpty()) relinkClips(from, cloneAudio_.rename(from.name, into.name));
+            for (auto& c : from.cloneClips) {
+                into.cloneSamples += c.pcm.size();
+                into.cloneClips.push_back(std::move(c));
+            }
+            from.cloneClips.clear();
+            from.cloneSamples = 0;
+            storeClips(into);
+            trimCloneClips(into);
         }
         if (from.lastHeard > into.lastHeard || into.clip.empty()) {
             if (!from.clip.empty()) into.clip = from.clip;
@@ -717,8 +741,18 @@ void CharacterVoices::renameVoice(int row, const QString& name) {
         }
     } else {
         auto& v = voices_[size_t(row)];
+        const auto old = v.name;
         v.name = clean;
         if (clean.isEmpty() && v.number == 0) v.number = nextNumber_++;
+        // Its clips follow the name on disk; a detected voice again keeps them in memory only.
+        if (clean.isEmpty()) {
+            cloneAudio_.clear(old);
+            for (auto& c : v.cloneClips) c.file.clear();
+        } else if (!old.isEmpty()) {
+            relinkClips(v, cloneAudio_.rename(old, clean));
+        } else {
+            storeClips(v);
+        }
         assignVoices(v); // the name may tell the gender
         maybeClone(v);   // named now: it may have heard enough already
         refreshRow(row);
@@ -767,6 +801,7 @@ void CharacterVoices::setPlaying(int id) {
 void CharacterVoices::removeVoice(int row) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     const bool named = !voices_[size_t(row)].name.isEmpty();
+    if (named) cloneAudio_.clear(voices_[size_t(row)].name);
     eraseRow(row);
     if (named) save();
     emit voicesChanged();
@@ -871,7 +906,15 @@ QVariantList CharacterVoices::elevenVoices() const {
         auto m = entry.toMap();
         if (!m.value(QStringLiteral("clone")).toBool() || m.value(QStringLiteral("gender")).toInt() != 0) continue;
         const auto id = m.value(QStringLiteral("id")).toString();
-        const auto owner = std::ranges::find_if(voices_, [&](const Voice& v) { return v.clonedVoice == id || v.remixedVoice == id; });
+        // Its character: the one it reads, else by its name ("Veyra · Jason 2", an
+        // earlier clone that a new one took over from).
+        const auto named = m.value(QStringLiteral("name")).toString();
+        auto owner = std::ranges::find_if(voices_, [&](const Voice& v) { return v.clonedVoice == id || v.remixedVoice == id; });
+        if (owner == voices_.end())
+            owner = std::ranges::find_if(voices_, [&](const Voice& v) {
+                const auto base = clonePrefix + v.name;
+                return !v.name.isEmpty() && (named == base || named.startsWith(base + u' '));
+            });
         if (owner == voices_.end()) continue;
         m.insert(QStringLiteral("gender"), genderOf(*owner));
         entry = m;
@@ -1307,7 +1350,8 @@ void CharacterVoices::refreshElevenVoices() {
             const bool clone = v.value(QStringLiteral("name")).toString().startsWith(clonePrefix);
             elevenVoices_ << QVariantMap{{"id", v.value(QStringLiteral("voice_id")).toString().left(64)}, {"label", label},
                                          {"gender", g == u"male" ? int(gender::Male) : g == u"female" ? int(gender::Female) : 0},
-                                         {"languages", languages}, {"locale", locale}, {"clone", clone}};
+                                         {"languages", languages}, {"locale", locale}, {"clone", clone},
+                                         {"name", v.value(QStringLiteral("name")).toString().left(100)}};
         }
         if (elevenDefault_.isEmpty() && !elevenVoices_.isEmpty()) {
             elevenDefault_ = elevenVoices_.first().toMap().value(QStringLiteral("id")).toString();
@@ -1421,11 +1465,67 @@ void CharacterVoices::keepCloneClip(Voice& v, const std::vector<float>& clip) {
     std::vector<int16_t> pcm(clip.size());
     for (size_t i = 0; i < clip.size(); ++i) pcm[i] = int16_t(std::lround(std::clamp(clip[i], -1.0f, 1.0f) * 32767.0f));
     v.cloneSamples += pcm.size();
-    v.cloneClips.push_back(std::move(pcm));
+    v.cloneClips.push_back({std::move(pcm), {}});
+    storeClips(v);
+    trimCloneClips(v);
+}
+
+void CharacterVoices::storeClips(Voice& v) {
+    if (v.name.isEmpty()) return;
+    QStringList evicted;
+    for (auto& c : v.cloneClips)
+        if (c.file.isEmpty()) c.file = cloneAudio_.add(v.name, c.pcm, &evicted);
+    dropEvicted(evicted);
+}
+
+void CharacterVoices::trimCloneClips(Voice& v) {
     while (v.cloneClips.size() > 1 && (v.cloneSamples > maxCloneSamples || v.cloneClips.size() > maxCloneClips)) {
-        v.cloneSamples -= v.cloneClips.front().size();
+        v.cloneSamples -= v.cloneClips.front().pcm.size();
+        cloneAudio_.remove(v.cloneClips.front().file);
         v.cloneClips.pop_front();
     }
+}
+
+void CharacterVoices::dropEvicted(const QStringList& files) {
+    if (files.isEmpty()) return;
+    for (size_t row = 0; row < voices_.size(); ++row) {
+        auto& v = voices_[row];
+        const auto before = v.cloneClips.size();
+        std::erase_if(v.cloneClips, [&](const CloneClip& c) {
+            if (c.file.isEmpty() || !files.contains(c.file)) return false;
+            v.cloneSamples -= c.pcm.size();
+            return true;
+        });
+        if (v.cloneClips.size() != before) refreshRow(int(row));
+    }
+}
+
+void CharacterVoices::relinkClips(Voice& v, const std::vector<std::pair<QString, QString>>& moved) {
+    for (auto& c : v.cloneClips)
+        for (const auto& [from, to] : moved)
+            if (c.file == from) { c.file = to; break; }
+}
+
+void CharacterVoices::clearCloneClips(Voice& v) {
+    if (!v.name.isEmpty()) cloneAudio_.clear(v.name);
+    v.cloneClips.clear();
+    v.cloneSamples = 0;
+}
+
+QString CharacterVoices::cloneName(const QString& name) const {
+    const auto base = clonePrefix + name;
+    int last = 0;
+    for (const auto& entry : elevenVoices_) {
+        const auto voice = entry.toMap().value(QStringLiteral("name")).toString();
+        if (voice == base) {
+            last = std::max(last, 1);
+        } else if (voice.startsWith(base + u' ')) {
+            bool number = false;
+            const int n = voice.mid(base.size() + 1).toInt(&number);
+            if (number && n > 1) last = std::max(last, n);
+        }
+    }
+    return last == 0 ? base : base + u' ' + QString::number(last + 1);
 }
 
 void CharacterVoices::maybeClone(Voice& v) {
@@ -1434,7 +1534,7 @@ void CharacterVoices::maybeClone(Voice& v) {
     // A new clone asked for by the user only waits for its audio.
     if (!enabled_ || elevenKey_.empty() || v.name.isEmpty() || v.cloning) return;
     if (v.reclone) {
-        if (v.cloneSamples >= size_t(asr::sampleRate) * cloneSeconds_) startClone(v);
+        if (!v.cloneFailed && v.cloneSamples >= size_t(asr::sampleRate) * cloneSeconds_) startClone(v);
         return;
     }
     if (!autoClone_ || !v.clonedVoice.isEmpty() || v.cloneFailed) return;
@@ -1467,7 +1567,7 @@ void CharacterVoices::startClone(Voice& v) {
     const auto name = v.name;
     const auto seconds = double(v.cloneSamples) / double(asr::sampleRate);
     auto* multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
-    multi->append(formField("name", (clonePrefix + name).toUtf8()));
+    multi->append(formField("name", cloneName(name).toUtf8()));
     multi->append(formField("description", QByteArrayLiteral("Cloned by Veyra live translation from programme audio")));
     // Game audio carries music and effects under the voice.
     multi->append(formField("remove_background_noise", QByteArrayLiteral("true")));
@@ -1489,9 +1589,9 @@ void CharacterVoices::startClone(Voice& v) {
         groupSamples = 0;
     };
     for (const auto& c : v.cloneClips) {
-        if (groupSamples + c.size() > filePerSamples) flush();
-        group.push_back(&c);
-        groupSamples += c.size();
+        if (groupSamples + c.pcm.size() > filePerSamples) flush();
+        group.push_back(&c.pcm);
+        groupSamples += c.pcm.size();
     }
     flush();
     QNetworkRequest request(QUrl(QStringLiteral("https://api.elevenlabs.io/v1/voices/add")));
@@ -1518,26 +1618,26 @@ void CharacterVoices::startClone(Voice& v) {
         auto& v = voices_[size_t(row)];
         v.cloning = false;
         const bool replacing = v.reclone && !v.clonedVoice.isEmpty();
-        v.reclone = false;
         if (!ok) {
-            // A failed new clone keeps the old one; its audio is let go either way.
-            v.cloneFailed = !replacing;
-            v.cloneClips.clear();
-            v.cloneSamples = 0;
+            // The audio stays (in memory and on disk) for another try with the
+            // clone button; no automatic retry. A failed new clone keeps the old one.
+            v.cloneFailed = true;
             // The body may echo request details; log the status only.
             log::warn("live-voice", std::format("elevenlabs clone http={} network={}", code, int(reply->error())));
             elevenStatus_ = code == 401 || code == 403
                 ? tr("ElevenLabs 拒绝克隆 %1 的声音（套餐或密钥权限不支持，HTTP %2）").arg(name).arg(code)
                 : tr("克隆 %1 的声音失败（HTTP %2）").arg(name).arg(code);
         } else {
-            // The new clone replaces the old one everywhere, then the old one goes from the account.
+            // The new clone reads the character where the old one did; the old
+            // one stays on the account. The clips were sent: they go, and the
+            // character records no more.
+            v.reclone = false;
+            v.cloneFailed = false;
             const auto old = replacing && v.clonedVoice != voiceId ? v.clonedVoice : QString{};
             if (!old.isEmpty() && v.elevenVoice == old) v.elevenVoice = voiceId;
             else if (old.isEmpty()) v.elevenVoice = voiceId;
             v.clonedVoice = voiceId;
-            if (!old.isEmpty()) deleteRemoteVoice(old);
-            v.cloneClips.clear();
-            v.cloneSamples = 0;
+            clearCloneClips(v);
             log::info("live-voice", "elevenlabs clone done");
             elevenStatus_ = tr("已克隆 %1 的声音，以后用它朗读").arg(name);
             save();
@@ -1568,32 +1668,15 @@ bool CharacterVoices::wantsCloneAudio() const {
     return std::ranges::any_of(voices_, [](const Voice& v) { return v.clonedVoice.isEmpty() && !v.cloneFailed; });
 }
 
-void CharacterVoices::forgetClone(int row) {
-    if (row < 0 || size_t(row) >= voices_.size()) return;
-    auto& v = voices_[size_t(row)];
-    if (v.clonedVoice.isEmpty() || v.cloning) return;
-    const auto voiceId = v.clonedVoice;
-    deleteRemoteVoice(voiceId);
-    if (v.elevenVoice == voiceId) v.elevenVoice.clear();
-    v.clonedVoice.clear();
-    v.cloneFailed = false;
-    v.reclone = false;
-    v.cloneClips.clear();
-    v.cloneSamples = 0;
-    assignVoices(v);
-    refreshRow(row);
-    save();
-    emit changed();
-}
-
 void CharacterVoices::recloneVoice(int row) {
     if (row < 0 || size_t(row) >= voices_.size()) return;
     auto& v = voices_[size_t(row)];
     if (v.clonedVoice.isEmpty() || v.cloning) return;
     // The current clone keeps reading meanwhile; the audio starts afresh.
     v.reclone = !v.reclone;
-    v.cloneClips.clear();
-    v.cloneSamples = 0;
+    v.cloneFailed = false;
+    clearCloneClips(v);
+    save();
     elevenStatus_ = v.reclone ? tr("正在为 %1 收集 %2 秒新录音，之后重新克隆").arg(v.name).arg(cloneSeconds_) : QString{};
     refreshRow(row);
     emit changed();
@@ -1746,13 +1829,11 @@ void CharacterVoices::useRemixPreview(int index) {
             return;
         }
         if (row >= 0) {
-            // The new voice reads the character; an earlier remix leaves the account.
+            // The new voice reads the character; an earlier remix stays on the account.
             auto& v = voices_[size_t(row)];
-            const auto old = v.remixedVoice != voiceId ? v.remixedVoice : QString{};
             v.remixedVoice = voiceId;
             v.elevenVoice = voiceId;
             v.autoVoice = false;
-            if (!old.isEmpty()) deleteRemoteVoice(old);
             refreshRow(row);
             save();
         }
@@ -1764,17 +1845,4 @@ void CharacterVoices::useRemixPreview(int index) {
     });
 }
 
-void CharacterVoices::deleteRemoteVoice(const QString& voiceId) {
-    if (elevenKey_.empty() || !validElevenId(voiceId)) return;
-    QNetworkRequest request(QUrl(QStringLiteral("https://api.elevenlabs.io/v1/voices/") + voiceId));
-    request.setRawHeader("xi-api-key", QByteArray::fromStdString(elevenKey_));
-    request.setTransferTimeout(15000);
-    auto* reply = network_.deleteResource(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        reply->deleteLater();
-        const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (code != 200) log::warn("live-voice", std::format("elevenlabs delete clone http={}", code));
-        refreshElevenVoices();
-    });
-}
 }

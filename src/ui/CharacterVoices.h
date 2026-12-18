@@ -5,14 +5,18 @@
 // a line that matches no known voice starts a new detected voice ("Voice 3"),
 // which the user can play back and name ("this is Jason"). Each voice can have
 // its own Windows or ElevenLabs voice. Named voices stay in the user's data
-// folder (live-characters.json, fingerprints only, never audio); nothing leaves
-// the PC except, with ElevenLabs, the translated text of the line being spoken.
+// folder (live-characters.json, fingerprints only); nothing leaves the PC
+// except, with ElevenLabs, the translated text of the line being spoken.
 // One exception, chosen by the user: cloning a character's voice on ElevenLabs
 // (button, or automatically once enough lines were heard) uploads that
-// character's recent clips once; they stay in memory only, never on disk.
-// The clips come from audio recognition, or in subtitle mode from the
-// programme audio heard while the character's "Name:" line was on screen.
+// character's recent clips once. The clips come from audio recognition, or in
+// subtitle mode from the programme audio heard while the character's "Name:"
+// line was on screen. A named character's clips are also kept on disk
+// (live-clone-audio, see CloneAudioStore) until its voice is cloned, so
+// closing Veyra loses none; a cloned character records no more, unless a new
+// clone is asked for. Veyra never deletes a voice from the ElevenLabs account.
 #include "AsrModels.h"
+#include "CloneAudioStore.h"
 
 #include <QAbstractListModel>
 #include <QElapsedTimer>
@@ -184,12 +188,10 @@ public:
     static int maxCloneSeconds();
     // Clones the character's voice now with the clips heard so far (named voices only).
     Q_INVOKABLE void cloneVoice(int row);
-    // Cloned character: gathers cloneSeconds of audio again and replaces the
-    // clone with a new one made from it (the old one is deleted from the
-    // account once the new one exists). Again on the same row cancels it.
+    // Cloned character: gathers cloneSeconds of audio again and makes a new
+    // clone from it ("Veyra · Jason 2"), which then reads the character; the
+    // old one stays on the account. Again on the same row cancels it.
     Q_INVOKABLE void recloneVoice(int row);
-    // Deletes the cloned voice from the ElevenLabs account and picks a voice again.
-    Q_INVOKABLE void forgetClone(int row);
     // Makes versions of the character's cloned voice with this accent (a few credits).
     Q_INVOKABLE void remixAccent(int row, const QString& accent);
     // Plays a version; the one playing again stops it.
@@ -277,6 +279,10 @@ signals:
 
 private:
     friend class VoiceListModel;
+    struct CloneClip {
+        std::vector<int16_t> pcm; // 16 kHz mono
+        QString file;             // its copy on disk; "" while the voice has no name
+    };
     struct Voice {
         int id = 0;
         QString name;                 // empty: detected, not named yet
@@ -294,7 +300,7 @@ private:
         double pitch = 1.0, rate = 1.0, stability = -1.0, style = -1.0, gain = 1.0; // VoiceTune
         QString clonedVoice;          // ElevenLabs voice_id cloned from this character
         QString remixedVoice;         // ElevenLabs voice_id remixed from the clone (another accent)
-        std::deque<std::vector<int16_t>> cloneClips; // recent usable lines, memory only, bounded
+        std::deque<CloneClip> cloneClips; // recent usable lines, bounded (also on disk once named)
         size_t cloneSamples = 0;      // total samples in cloneClips
         bool cloning = false, cloneFailed = false, reclone = false;
     };
@@ -326,7 +332,15 @@ private:
     QString piperKey(const Voice& voice) const;
     QString pickPiperVoice(int gender, int forId, double pitch) const;
     QString pickElevenVoice(int gender, int forId) const;
-    void deleteRemoteVoice(const QString& elevenId);
+    // Clones keep the account's earlier ones: "Veyra · Jason", then "Veyra · Jason 2".
+    QString cloneName(const QString& name) const;
+    // Clone clips on disk: a named voice's clips not written yet; the oldest past
+    // the per-character bound; clips the store let go; files moved to a new name.
+    void storeClips(Voice& voice);
+    void trimCloneClips(Voice& voice);
+    void dropEvicted(const QStringList& files);
+    static void relinkClips(Voice& voice, const std::vector<std::pair<QString, QString>>& moved);
+    void clearCloneClips(Voice& voice);
     bool isCloneId(const QString& elevenId) const;
     int cloneStateOf(const Voice& voice) const;
     void keepCloneClip(Voice& voice, const std::vector<float>& clip);
@@ -335,6 +349,7 @@ private:
     void startClone(Voice& voice);
 
     const QString file_;
+    CloneAudioStore cloneAudio_;
     ModelAssets assets_;
     QNetworkAccessManager network_;
     VoiceListModel model_{*this};

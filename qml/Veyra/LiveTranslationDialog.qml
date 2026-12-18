@@ -884,7 +884,7 @@ DialogLayer {
                 visible: (root.useVeyraAudio || root.voiceOnly) && root.elevenEngine && root.chars !== null && root.chars.enabled
                 label: qsTr("自动克隆角色声音（ElevenLabs）")
                 hintBelow: true
-                hint: qsTr("先用随机语音朗读；已命名的角色听到足够的对白后，把这些录音上传到 ElevenLabs 克隆其原声，之后用克隆的声音朗读。字幕模式下，带“名字：”的字幕显示期间会在后台录下 Veyra 播放的声音，无需切换到音频识别。录音会离开本机，只上传一次，不保存到磁盘。需要支持声音克隆的 ElevenLabs 套餐，并且只应克隆你有权使用的声音。")
+                hint: qsTr("先用随机语音朗读；已命名的角色听到足够的对白后，把这些录音上传到 ElevenLabs 克隆其原声，之后用克隆的声音朗读。字幕模式下，带“名字：”的字幕显示期间会在后台录下 Veyra 播放的声音，无需切换到音频识别。录音保存在本机（每个角色最多 5 分钟，合计不超过 100 MB），关闭 Veyra 也不会丢失；只上传一次，克隆成功后从本机删除，这个角色也不再录音。需要支持声音克隆的 ElevenLabs 套餐，并且只应克隆你有权使用的声音。")
                 VSwitch {
                     checked: root.chars ? root.chars.autoClone : false
                     onToggled: value => { root.chars.autoClone = value }
@@ -1197,17 +1197,8 @@ DialogLayer {
                                         iconName: "refresh"
                                         tip: voiceRow.cloneState === 5
                                             ? qsTr("取消重新克隆（继续使用现在的克隆声音）")
-                                            : qsTr("用更多录音重新克隆：收集 %1 秒新录音后替换现在的克隆声音").arg(root.chars.cloneSeconds)
+                                            : qsTr("重新克隆：收集 %1 秒新录音后做一个新的克隆声音，旧的仍保留在 ElevenLabs 账户里").arg(root.chars.cloneSeconds)
                                         onClicked: root.chars.recloneVoice(voiceRow.index)
-                                    }
-                                    VButton {
-                                        objectName: "live-translation-voice-unclone-" + voiceRow.index
-                                        visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
-                                        icon: true
-                                        ghost: true
-                                        iconName: "unlink"
-                                        tip: qsTr("删除克隆的声音（同时从 ElevenLabs 账户删除）")
-                                        onClicked: root.chars.forgetClone(voiceRow.index)
                                     }
                                 }
                             }

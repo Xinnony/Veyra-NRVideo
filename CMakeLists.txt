@@ -1666,6 +1666,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/TtsWorker.cpp src/ui/TtsWorker.h
     src/ui/CharacterVoices.cpp src/ui/CharacterVoices.h
     src/ui/ScreenLineMemory.cpp src/ui/ScreenLineMemory.h
+    src/ui/CloneAudioStore.cpp src/ui/CloneAudioStore.h
     src/ui/SpeakerGender.cpp src/ui/SpeakerGender.h
     src/ui/ElevenLabsVoice.cpp src/ui/ElevenLabsVoice.h
     src/ui/AsrAudioTap.cpp src/ui/AsrAudioTap.h

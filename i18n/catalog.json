@@ -15871,17 +15871,18 @@
    "tr": "Önce bir ana cihaz ekleyin"
   },
   {
-   "zh": "先用随机语音朗读；已命名的角色听到足够的对白后，把这些录音上传到 ElevenLabs 克隆其原声，之后用克隆的声音朗读。字幕模式下，带“名字：”的字幕显示期间会在后台录下 Veyra 播放的声音，无需切换到音频识别。录音会离开本机，只上传一次，不保存到磁盘。需要支持声音克隆的 ElevenLabs 套餐，并且只应克隆你有权使用的声音。",
+   "zh": "先用随机语音朗读；已命名的角色听到足够的对白后，把这些录音上传到 ElevenLabs 克隆其原声，之后用克隆的声音朗读。字幕模式下，带“名字：”的字幕显示期间会在后台录下 Veyra 播放的声音，无需切换到音频识别。录音保存在本机（每个角色最多 5 分钟，合计不超过 100 MB），关闭 Veyra 也不会丢失；只上传一次，克隆成功后从本机删除，这个角色也不再录音。需要支持声音克隆的 ElevenLabs 套餐，并且只应克隆你有权使用的声音。",
    "src": "qml/LiveTranslationDialog.qml",
-   "zh-TW": "先用隨機語音朗讀；已命名的角色聽到足夠的對白後，把這些錄音上傳到 ElevenLabs 複製其原聲，之後用複製的聲音朗讀。字幕模式下，帶「名字：」的字幕顯示期間會在背景錄下 Veyra 播放的聲音，無需切換到音訊辨識。錄音會離開本機，只上傳一次，不儲存到磁碟。需要支援聲音複製的 ElevenLabs 方案，並且只應複製你有權使用的聲音。",
-   "en": "Lines are read with a random voice at first; once a named character has been heard in enough lines, those recordings are uploaded to ElevenLabs to clone their original voice, which then reads their lines. In subtitle mode, the sound Veyra plays is recorded in the background while a “Name:” subtitle is on screen; no need to switch to audio recognition. The recordings leave this PC, are uploaded once and never saved to disk. Needs an ElevenLabs plan with voice cloning; only clone voices you have the right to use.",
-   "ja": "最初はランダムな音声で読み上げます。名前を付けたキャラクターのセリフが十分に集まると、その録音を ElevenLabs にアップロードして元の声をクローンし、以後はその声で読み上げます。字幕モードでは、「名前：」付きの字幕が表示されている間、Veyra が再生している音声をバックグラウンドで録音します。音声認識に切り替える必要はありません。録音はこの PC の外に送られます（1 回のみ、ディスクには保存しません）。音声クローンに対応した ElevenLabs プランが必要です。使用する権利のある声だけをクローンしてください。",
-   "ko": "처음에는 임의의 음성으로 읽습니다. 이름을 붙인 캐릭터의 대사가 충분히 모이면 그 녹음을 ElevenLabs에 업로드해 원래 목소리를 복제하고, 이후 그 목소리로 읽습니다. 자막 모드에서는 “이름:” 자막이 표시되는 동안 Veyra가 재생하는 소리를 백그라운드에서 녹음하므로 음성 인식으로 바꿀 필요가 없습니다. 녹음은 이 PC 밖으로 전송되며 한 번만 업로드되고 디스크에는 저장되지 않습니다. 음성 복제를 지원하는 ElevenLabs 요금제가 필요하며, 사용할 권리가 있는 목소리만 복제하세요.",
-   "es": "Al principio se lee con una voz aleatoria; cuando un personaje con nombre se ha oído en suficientes frases, esas grabaciones se suben a ElevenLabs para clonar su voz original, que luego lee sus frases. En modo subtítulos, el sonido que reproduce Veyra se graba en segundo plano mientras se muestra un subtítulo con «Nombre:»; no hace falta cambiar al reconocimiento de audio. Las grabaciones salen de este PC, se suben una sola vez y nunca se guardan en disco. Requiere un plan de ElevenLabs con clonación de voz; clona solo voces que tengas derecho a usar.",
-   "fr": "Les répliques sont d'abord lues avec une voix au hasard ; quand un personnage nommé a été entendu dans assez de répliques, ces enregistrements sont envoyés à ElevenLabs pour cloner sa voix d'origine, qui lit ensuite ses répliques. En mode sous-titres, le son lu par Veyra est enregistré en arrière-plan pendant qu'un sous-titre « Nom : » est affiché ; inutile de passer en reconnaissance audio. Les enregistrements quittent ce PC, sont envoyés une seule fois et jamais enregistrés sur le disque. Nécessite un forfait ElevenLabs avec clonage de voix ; ne clonez que des voix que vous avez le droit d'utiliser.",
-   "de": "Zunächst wird mit einer zufälligen Stimme vorgelesen; sobald eine benannte Figur in genügend Sätzen gehört wurde, werden diese Aufnahmen zu ElevenLabs hochgeladen, um ihre Originalstimme zu klonen, die danach ihre Sätze liest. Im Untertitelmodus wird der von Veyra abgespielte Ton im Hintergrund aufgenommen, solange ein Untertitel mit „Name:“ angezeigt wird; ein Wechsel zur Audioerkennung ist nicht nötig. Die Aufnahmen verlassen diesen PC, werden einmal hochgeladen und nie auf der Festplatte gespeichert. Erfordert einen ElevenLabs-Tarif mit Stimmklonen; klone nur Stimmen, die du verwenden darfst.",
-   "pt-BR": "No início as falas são lidas com uma voz aleatória; quando um personagem com nome foi ouvido em falas suficientes, essas gravações são enviadas ao ElevenLabs para clonar a voz original, que passa a ler as falas dele. No modo legendas, o som reproduzido pelo Veyra é gravado em segundo plano enquanto uma legenda com “Nome:” está na tela; não é preciso mudar para o reconhecimento de áudio. As gravações saem deste PC, são enviadas uma única vez e nunca salvas em disco. Requer um plano do ElevenLabs com clonagem de voz; clone apenas vozes que você tem o direito de usar.",
-   "ru": "Сначала реплики читаются случайным голосом; когда именованного персонажа услышали в достаточном числе реплик, эти записи отправляются в ElevenLabs для клонирования его оригинального голоса, который затем читает его реплики. В режиме субтитров звук, который воспроизводит Veyra, записывается в фоне, пока на экране субтитр с «Имя:»; переключаться на распознавание звука не нужно. Записи покидают этот ПК, отправляются один раз и не сохраняются на диск. Нужен тариф ElevenLabs с клонированием голоса; клонируйте только голоса, которые вы вправе использовать."
+   "zh-TW": "先用隨機語音朗讀；已命名的角色聽到足夠的對白後，把這些錄音上傳到 ElevenLabs 複製其原聲，之後用複製的聲音朗讀。字幕模式下，帶「名字：」的字幕顯示期間會在背景錄下 Veyra 播放的聲音，無需切換到音訊辨識。錄音儲存在本機（每個角色最多 5 分鐘，合計不超過 100 MB），關閉 Veyra 也不會遺失；只上傳一次，複製成功後從本機刪除，這個角色也不再錄音。需要支援聲音複製的 ElevenLabs 方案，並且只應複製你有權使用的聲音。",
+   "en": "Lines are read with a random voice at first; once a named character has been heard in enough lines, those recordings are uploaded to ElevenLabs to clone their original voice, which then reads their lines. In subtitle mode, the sound Veyra plays is recorded in the background while a “Name:” subtitle is on screen; no need to switch to audio recognition. The recordings are kept on this PC (up to 5 minutes per character, 100 MB in all), so closing Veyra loses none; they are uploaded once, deleted from the PC once the voice is cloned, and that character is no longer recorded. Needs an ElevenLabs plan with voice cloning; only clone voices you have the right to use.",
+   "ja": "最初はランダムな音声で読み上げます。名前を付けたキャラクターのセリフが十分に集まると、その録音を ElevenLabs にアップロードして元の声をクローンし、以後はその声で読み上げます。字幕モードでは、「名前：」付きの字幕が表示されている間、Veyra が再生している音声をバックグラウンドで録音します。音声認識に切り替える必要はありません。録音はこの PC に保存されます（キャラクターごとに最大 5 分、合計 100 MB まで）。Veyra を閉じても失われません。アップロードは 1 回だけで、クローンができたら PC から削除され、そのキャラクターの録音も止まります。音声クローンに対応した ElevenLabs プランが必要です。使用する権利のある声だけをクローンしてください。",
+   "ko": "처음에는 임의의 음성으로 읽습니다. 이름을 붙인 캐릭터의 대사가 충분히 모이면 그 녹음을 ElevenLabs에 업로드해 원래 목소리를 복제하고, 이후 그 목소리로 읽습니다. 자막 모드에서는 “이름:” 자막이 표시되는 동안 Veyra가 재생하는 소리를 백그라운드에서 녹음하므로 음성 인식으로 바꿀 필요가 없습니다. 녹음은 이 PC에 저장되므로(캐릭터당 최대 5분, 전체 최대 100MB) Veyra를 닫아도 사라지지 않습니다. 한 번만 업로드되며, 복제가 끝나면 PC에서 삭제되고 그 캐릭터는 더 이상 녹음하지 않습니다. 음성 복제를 지원하는 ElevenLabs 요금제가 필요하며, 사용할 권리가 있는 목소리만 복제하세요.",
+   "es": "Al principio se lee con una voz aleatoria; cuando un personaje con nombre se ha oído en suficientes frases, esas grabaciones se suben a ElevenLabs para clonar su voz original, que luego lee sus frases. En modo subtítulos, el sonido que reproduce Veyra se graba en segundo plano mientras se muestra un subtítulo con «Nombre:»; no hace falta cambiar al reconocimiento de audio. Las grabaciones se guardan en este PC (hasta 5 minutos por personaje y 100 MB en total), así que cerrar Veyra no las pierde; se suben una sola vez, se borran del PC cuando la voz está clonada y ese personaje deja de grabarse. Requiere un plan de ElevenLabs con clonación de voz; clona solo voces que tengas derecho a usar.",
+   "fr": "Les répliques sont d'abord lues avec une voix au hasard ; quand un personnage nommé a été entendu dans assez de répliques, ces enregistrements sont envoyés à ElevenLabs pour cloner sa voix d'origine, qui lit ensuite ses répliques. En mode sous-titres, le son lu par Veyra est enregistré en arrière-plan pendant qu'un sous-titre « Nom : » est affiché ; inutile de passer en reconnaissance audio. Les enregistrements sont gardés sur ce PC (jusqu'à 5 minutes par personnage, 100 Mo en tout), donc fermer Veyra n'en perd aucun ; ils sont envoyés une seule fois, effacés du PC une fois la voix clonée, et ce personnage n'est plus enregistré. Nécessite un forfait ElevenLabs avec clonage de voix ; ne clonez que des voix que vous avez le droit d'utiliser.",
+   "de": "Zunächst wird mit einer zufälligen Stimme vorgelesen; sobald eine benannte Figur in genügend Sätzen gehört wurde, werden diese Aufnahmen zu ElevenLabs hochgeladen, um ihre Originalstimme zu klonen, die danach ihre Sätze liest. Im Untertitelmodus wird der von Veyra abgespielte Ton im Hintergrund aufgenommen, solange ein Untertitel mit „Name:“ angezeigt wird; ein Wechsel zur Audioerkennung ist nicht nötig. Die Aufnahmen werden auf diesem PC gespeichert (bis zu 5 Minuten pro Figur, insgesamt 100 MB), beim Schließen von Veyra geht also nichts verloren; sie werden einmal hochgeladen, nach dem Klonen vom PC gelöscht, und die Figur wird nicht mehr aufgenommen. Erfordert einen ElevenLabs-Tarif mit Stimmklonen; klone nur Stimmen, die du verwenden darfst.",
+   "pt-BR": "No início as falas são lidas com uma voz aleatória; quando um personagem com nome foi ouvido em falas suficientes, essas gravações são enviadas ao ElevenLabs para clonar a voz original, que passa a ler as falas dele. No modo legendas, o som reproduzido pelo Veyra é gravado em segundo plano enquanto uma legenda com “Nome:” está na tela; não é preciso mudar para o reconhecimento de áudio. As gravações ficam salvas neste PC (até 5 minutos por personagem, 100 MB no total), então fechar o Veyra não perde nenhuma; são enviadas uma única vez, apagadas do PC quando a voz é clonada, e esse personagem deixa de ser gravado. Requer um plano do ElevenLabs com clonagem de voz; clone apenas vozes que você tem o direito de usar.",
+   "ru": "Сначала реплики читаются случайным голосом; когда именованного персонажа услышали в достаточном числе реплик, эти записи отправляются в ElevenLabs для клонирования его оригинального голоса, который затем читает его реплики. В режиме субтитров звук, который воспроизводит Veyra, записывается в фоне, пока на экране субтитр с «Имя:»; переключаться на распознавание звука не нужно. Записи хранятся на этом ПК (до 5 минут на персонажа, всего до 100 МБ), поэтому при закрытии Veyra ничего не теряется; они отправляются один раз, удаляются с ПК после клонирования, и этот персонаж больше не записывается. Нужен тариф ElevenLabs с клонированием голоса; клонируйте только голоса, которые вы вправе использовать.",
+   "tr": "Replikler önce rastgele bir sesle okunur; adı verilmiş bir karakter yeterince replikte duyulduğunda bu kayıtlar orijinal sesini klonlamak için ElevenLabs'e yüklenir ve repliklerini artık bu ses okur. Altyazı modunda, “Ad:” altyazısı ekrandayken Veyra'nın çaldığı ses arka planda kaydedilir; ses tanımaya geçmek gerekmez. Kayıtlar bu bilgisayarda saklanır (karakter başına en fazla 5 dakika, toplam 100 MB), bu yüzden Veyra kapatılınca kaybolmaz; yalnızca bir kez yüklenir, ses klonlanınca bilgisayardan silinir ve o karakter artık kaydedilmez. Ses klonlamalı bir ElevenLabs planı gerekir; yalnızca kullanma hakkınız olan sesleri klonlayın."
   },
   {
    "zh": "先画质增强再放大（更省显卡）",
@@ -18468,19 +18469,6 @@
    "pt-BR": "Excluir \"",
    "ru": "Удалить \"",
    "tr": "Sil \""
-  },
-  {
-   "zh": "删除克隆的声音（同时从 ElevenLabs 账户删除）",
-   "src": "qml/LiveTranslationDialog.qml",
-   "zh-TW": "刪除複製的聲音（同時從 ElevenLabs 帳戶刪除）",
-   "en": "Delete the cloned voice (also from the ElevenLabs account)",
-   "ja": "クローンした声を削除（ElevenLabs アカウントからも削除）",
-   "ko": "복제한 목소리 삭제 (ElevenLabs 계정에서도 삭제)",
-   "es": "Eliminar la voz clonada (también de la cuenta de ElevenLabs)",
-   "fr": "Supprimer la voix clonée (aussi du compte ElevenLabs)",
-   "de": "Geklonte Stimme löschen (auch aus dem ElevenLabs-Konto)",
-   "pt-BR": "Excluir a voz clonada (também da conta do ElevenLabs)",
-   "ru": "Удалить клонированный голос (и из аккаунта ElevenLabs)"
   },
   {
    "zh": "删除失败，请检查目录权限。",
@@ -50392,19 +50380,6 @@
    "tr": "Ekran kartında (Vulkan) satır başına bir saniyeden kısa sürede çevirir; kullanılabilir kart yoksa işlemciye döner."
   },
   {
-   "zh": "用更多录音重新克隆：收集 %1 秒新录音后替换现在的克隆声音",
-   "src": "qml/LiveTranslationDialog.qml",
-   "zh-TW": "用更多錄音重新複製：收集 %1 秒新錄音後取代現在的複製聲音",
-   "en": "Re-clone with more audio: gathers %1 s of new audio, then replaces the current cloned voice",
-   "ja": "より多くの録音で再クローン：新しい録音を %1 秒集めてから今のクローン音声を置き換えます",
-   "ko": "더 많은 녹음으로 다시 복제: 새 녹음 %1초를 모은 뒤 현재 복제 목소리를 교체합니다",
-   "es": "Volver a clonar con más audio: reúne %1 s de audio nuevo y luego sustituye la voz clonada actual",
-   "fr": "Recloner avec plus d'audio : rassemble %1 s de nouvel audio puis remplace la voix clonée actuelle",
-   "de": "Mit mehr Audio neu klonen: sammelt %1 s neues Audio und ersetzt dann die aktuelle geklonte Stimme",
-   "pt-BR": "Clonar de novo com mais áudio: reúne %1 s de áudio novo e depois substitui a voz clonada atual",
-   "ru": "Переклонировать с большим объёмом записи: собрать %1 с новой записи и заменить текущий клон"
-  },
-  {
    "zh": "用调整后的语音朗读最近一句",
    "src": "qml/Veyra/LiveTranslationDialog.qml",
    "zh-TW": "用調整後的語音朗讀最近一句",
@@ -67782,6 +67757,20 @@
    "pt-BR": "Reconstrução (ajuste, troca ou salto)",
    "ru": "Перестройка (смена настроек, переключение или перемотка)",
    "tr": "Yeniden kurulum (ayar değişikliği, geçiş ya da atlama)"
+  },
+  {
+   "zh": "重新克隆：收集 %1 秒新录音后做一个新的克隆声音，旧的仍保留在 ElevenLabs 账户里",
+   "src": "qml/LiveTranslationDialog.qml",
+   "zh-TW": "重新複製：收集 %1 秒新錄音後做一個新的複製聲音，舊的仍保留在 ElevenLabs 帳戶裡",
+   "en": "Clone again: gathers %1 s of new audio, then makes a new cloned voice; the old one stays on the ElevenLabs account",
+   "ja": "再クローン：新しい録音を %1 秒集めてから新しいクローン音声を作ります。古い声は ElevenLabs アカウントに残ります",
+   "ko": "다시 복제: 새 녹음 %1초를 모은 뒤 새 복제 목소리를 만듭니다. 이전 목소리는 ElevenLabs 계정에 남습니다",
+   "es": "Volver a clonar: reúne %1 s de audio nuevo y crea una voz clonada nueva; la anterior se queda en la cuenta de ElevenLabs",
+   "fr": "Recloner : rassemble %1 s de nouvel audio puis crée une nouvelle voix clonée ; l'ancienne reste sur le compte ElevenLabs",
+   "de": "Neu klonen: sammelt %1 s neues Audio und erstellt dann eine neue geklonte Stimme; die alte bleibt im ElevenLabs-Konto",
+   "pt-BR": "Clonar de novo: reúne %1 s de áudio novo e cria uma nova voz clonada; a antiga fica na conta do ElevenLabs",
+   "ru": "Клонировать заново: собрать %1 с новой записи и создать новый клон; старый голос остаётся в аккаунте ElevenLabs",
+   "tr": "Yeniden klonla: %1 sn yeni ses toplar, sonra yeni bir klon ses oluşturur; eskisi ElevenLabs hesabında kalır"
   },
   {
    "zh": "重新打开同一个文件时从上次位置继续",
