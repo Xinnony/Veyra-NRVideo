@@ -14,6 +14,7 @@ Item {
     property bool swModel: false
     VSwitch { id: sw; x: 10; y: 10; checked: root.swModel; onToggled: v => root.swModel = v }
     SignalSpy { id: swSpy; target: sw; signalName: "toggled" }
+    VButton { id: activeButton; x: 1400; y: 1400; icon: true; ghost: true; iconName: "refresh"; active: true }
 
     Component {
         id: statusLightFixture
@@ -410,6 +411,16 @@ Item {
             mouseClick(reset,13,13);compare(f.resets,1);verify(f.open);verify(f.bypassed)
             mouseClick(eye,12,12);verify(!f.bypassed);verify(f.open);tryCompare(body,"opacity",1)
             mouseClick(f,80,21);verify(!f.open);tryCompare(body,"opacity",0)
+        }
+
+        function test_button_active() {
+            // On: tinted with the accent, outlined and drawn in it; off: the plain ghost button.
+            verify(Qt.colorEqual(activeButton.color, Theme.accentSoft))
+            compare(activeButton.border.width, 1)
+            verify(Qt.colorEqual(activeButton.border.color, Theme.accent))
+            activeButton.active = false
+            compare(activeButton.border.width, 0)
+            activeButton.active = true
         }
 
         function test_switch() {

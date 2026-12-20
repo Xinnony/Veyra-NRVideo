@@ -21041,17 +21041,18 @@
    "tr": "Farklı kaydet"
   },
   {
-   "zh": "只保存已命名的声音（只保存声纹，不保存录音）。给两个声音起同一个名字即可合并。",
+   "zh": "只保存已命名的声音：声纹，以及克隆前收集的录音（克隆成功后删除）。给两个声音起同一个名字即可合并。",
    "src": "qml/LiveTranslationDialog.qml",
-   "zh-TW": "只儲存已命名的聲音（只儲存聲紋，不儲存錄音）。替兩個聲音取同一個名字即可合併。",
-   "en": "Only named voices are kept (as voice fingerprints, never recordings). Give two voices the same name to merge them.",
-   "ja": "保存されるのは名前を付けた声だけです（声紋のみで、録音は保存しません）。2 つの声に同じ名前を付けると統合されます。",
-   "ko": "이름을 붙인 목소리만 저장합니다(성문만 저장하며 녹음은 저장하지 않음). 두 목소리에 같은 이름을 주면 합쳐집니다.",
-   "es": "Solo se guardan las voces con nombre (como huella de voz, nunca grabaciones). Pon el mismo nombre a dos voces para unirlas.",
-   "fr": "Seules les voix nommées sont conservées (empreinte vocale uniquement, jamais d'enregistrement). Donnez le même nom à deux voix pour les fusionner.",
-   "de": "Nur benannte Stimmen werden gespeichert (als Stimmabdruck, nie als Aufnahme). Gib zwei Stimmen denselben Namen, um sie zusammenzuführen.",
-   "pt-BR": "Só as vozes com nome são guardadas (como impressão vocal, nunca gravações). Dê o mesmo nome a duas vozes para juntá-las.",
-   "ru": "Сохраняются только названные голоса (как отпечаток голоса, без записи). Дайте двум голосам одно имя, чтобы объединить их."
+   "zh-TW": "只儲存已命名的聲音：聲紋，以及複製前收集的錄音（複製成功後刪除）。替兩個聲音取同一個名字即可合併。",
+   "en": "Only named voices are kept: their voice fingerprint, and the recordings gathered for cloning (deleted once the voice is cloned). Give two voices the same name to merge them.",
+   "ja": "保存されるのは名前を付けた声だけです：声紋と、クローン用に集めた録音（クローンができたら削除）。2 つの声に同じ名前を付けると統合されます。",
+   "ko": "이름을 붙인 목소리만 저장합니다: 성문과 복제용으로 모은 녹음(복제가 끝나면 삭제). 두 목소리에 같은 이름을 주면 합쳐집니다.",
+   "es": "Solo se guardan las voces con nombre: su huella de voz y las grabaciones reunidas para clonarla (se borran cuando la voz está clonada). Pon el mismo nombre a dos voces para unirlas.",
+   "fr": "Seules les voix nommées sont conservées : leur empreinte vocale, et les enregistrements rassemblés pour le clonage (effacés une fois la voix clonée). Donnez le même nom à deux voix pour les fusionner.",
+   "de": "Nur benannte Stimmen werden gespeichert: ihr Stimmabdruck und die zum Klonen gesammelten Aufnahmen (nach dem Klonen gelöscht). Gib zwei Stimmen denselben Namen, um sie zusammenzuführen.",
+   "pt-BR": "Só as vozes com nome são guardadas: a impressão vocal e as gravações reunidas para a clonagem (apagadas quando a voz é clonada). Dê o mesmo nome a duas vozes para juntá-las.",
+   "ru": "Сохраняются только названные голоса: отпечаток голоса и записи, собранные для клонирования (удаляются после клонирования). Дайте двум голосам одно имя, чтобы объединить их.",
+   "tr": "Yalnızca adı verilmiş sesler saklanır: ses izi ve klonlama için toplanan kayıtlar (ses klonlanınca silinir). Birleştirmek için iki sese aynı adı verin."
   },
   {
    "zh": "只删除本机保存的这台主机；以后需要重新配对",

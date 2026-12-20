@@ -8,6 +8,9 @@ Rectangle {
     property bool primary: false
     property bool ghost: false
     property bool danger: false
+    // A toggle that is on (a recording under way): tinted with the accent, as
+    // the menus' filter chips are when picked.
+    property bool active: false
     property bool icon: false
     property string glyph: ""
     // A Lucide name from IconData.js; drawn before the text with the design's 7px gap.
@@ -33,11 +36,13 @@ Rectangle {
     implicitHeight: Theme.ctlHeight
     radius: Theme.rCtl
     color: primary ? (enabled ? Theme.accent : Theme.card3)
+         : active ? (hover.hovered ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24) : Theme.accentSoft)
          : danger && hover.hovered ? Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.14)
          : ghost ? (hover.hovered ? Theme.tint(0.07) : "transparent")
          : (hover.hovered ? Theme.card3 : Theme.card2)
-    border.width: ((primary && enabled) || ghost) ? 0 : 1
-    border.color: (primary && !enabled) ? Theme.stroke
+    border.width: active && !primary ? 1 : ((primary && enabled) || ghost) ? 0 : 1
+    border.color: active && !primary ? Theme.accent
+                : (primary && !enabled) ? Theme.stroke
                 : danger && hover.hovered ? Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.45)
                 : (hover.hovered ? Theme.tint(0.22) : Theme.stroke2)
     Behavior on color { ColorAnimation { duration: Theme.d(Theme.durFast) } }
@@ -73,6 +78,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: btn.glyph.length > 0 ? btn.glyph + (btn.text.length > 0 ? "  " + btn.text : "") : btn.text
             color: btn.primary ? (btn.enabled ? Theme.accentInk : Theme.t3)
+                 : btn.active ? Theme.accent
                  : (btn.danger && hover.hovered ? Theme.err : (btn.ghost ? Theme.t2 : Theme.t1))
             font.family: Theme.fontUi
             font.pixelSize: btn.fontSize > 0 ? btn.fontSize : Theme.fsBody

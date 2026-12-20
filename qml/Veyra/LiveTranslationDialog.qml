@@ -1069,36 +1069,6 @@ DialogLayer {
                                 text: voiceRow.name
                                 onEdited: value => root.chars.renameVoice(voiceRow.index, value)
                             }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                Rectangle {
-                                    visible: voiceRow.current
-                                    implicitWidth: 6; implicitHeight: 6; radius: 3
-                                    color: Theme.accent
-                                }
-                                Text {
-                                    text: (voiceRow.current ? qsTr("正在说话 · ") : "")
-                                        + qsTr("%1 句").arg(voiceRow.samples)
-                                        + (voiceRow.hasClip ? qsTr(" · 样本 %1 秒").arg(voiceRow.seconds.toFixed(1))
-                                           : voiceRow.lastLine.length > 0 ? " · « " + (voiceRow.lastLine.length > 48
-                                                ? voiceRow.lastLine.slice(0, 47) + "…" : voiceRow.lastLine) + " »"
-                                           : voiceRow.named ? qsTr(" · 再次说话后可试听") : "")
-                                        + (!root.elevenEngine ? ""
-                                           : voiceRow.cloneState === 2 ? qsTr(" · 正在克隆…")
-                                           : voiceRow.cloneState === 3 ? qsTr(" · 已克隆原声")
-                                           : voiceRow.cloneState === 5 ? qsTr(" · 已克隆，正在收集新录音 %1 / %2 秒")
-                                                .arg(Math.round(voiceRow.cloneSeconds)).arg(root.chars.cloneSeconds)
-                                           : voiceRow.cloneState === 4 ? qsTr(" · 克隆失败")
-                                           : voiceRow.cloneState === 1 ? qsTr(" · 克隆录音 %1 句 / %2 秒")
-                                                .arg(voiceRow.cloneClips).arg(Math.round(voiceRow.cloneSeconds)) : "")
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    color: voiceRow.current ? Theme.t2 : Theme.t3
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 11
-                                }
-                            }
                         }
                         RowLayout {
                             Layout.alignment: Qt.AlignTop
@@ -1193,7 +1163,9 @@ DialogLayer {
                                         objectName: "live-translation-voice-reclone-" + voiceRow.index
                                         visible: root.elevenEngine && (voiceRow.cloneState === 3 || voiceRow.cloneState === 5)
                                         icon: true
-                                        ghost: voiceRow.cloneState !== 5
+                                        ghost: true
+                                        // A new clone's recording under way: the button shows it.
+                                        active: voiceRow.cloneState === 5
                                         iconName: "refresh"
                                         tip: voiceRow.cloneState === 5
                                             ? qsTr("取消重新克隆（继续使用现在的克隆声音）")
@@ -1209,6 +1181,44 @@ DialogLayer {
                                 tip: qsTr("删除")
                                 onClicked: root.chars.removeVoice(voiceRow.index)
                             }
+                        }
+                    }
+                    // What is known of the character, under the whole row (aligned with its
+                    // name) so it is never cut; a long one wraps.
+                    RowLayout {
+                        objectName: "live-translation-voice-info-" + voiceRow.index
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 40
+                        Layout.topMargin: -4
+                        spacing: 6
+                        Rectangle {
+                            visible: voiceRow.current
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: 4
+                            implicitWidth: 6; implicitHeight: 6; radius: 3
+                            color: Theme.accent
+                        }
+                        Text {
+                            text: (voiceRow.current ? qsTr("正在说话 · ") : "")
+                                + qsTr("%1 句").arg(voiceRow.samples)
+                                + (voiceRow.hasClip ? qsTr(" · 样本 %1 秒").arg(voiceRow.seconds.toFixed(1))
+                                   : voiceRow.lastLine.length > 0 ? " · « " + (voiceRow.lastLine.length > 90
+                                        ? voiceRow.lastLine.slice(0, 89) + "…" : voiceRow.lastLine) + " »"
+                                   : voiceRow.named ? qsTr(" · 再次说话后可试听") : "")
+                                + (!root.elevenEngine ? ""
+                                   : voiceRow.cloneState === 2 ? qsTr(" · 正在克隆…")
+                                   : voiceRow.cloneState === 3 ? qsTr(" · 已克隆原声")
+                                   : voiceRow.cloneState === 5 ? qsTr(" · 已克隆，正在收集新录音 %1 / %2 秒")
+                                        .arg(Math.round(voiceRow.cloneSeconds)).arg(root.chars.cloneSeconds)
+                                   : voiceRow.cloneState === 4 ? qsTr(" · 克隆失败")
+                                   : voiceRow.cloneState === 1 ? qsTr(" · 克隆录音 %1 句 / %2 秒")
+                                        .arg(voiceRow.cloneClips).arg(Math.round(voiceRow.cloneSeconds)) : "")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            wrapMode: Text.Wrap
+                            color: voiceRow.current ? Theme.t2 : Theme.t3
+                            font.family: Theme.fontUi
+                            font.pixelSize: 11
                         }
                     }
                     // Tuning: the same voice can sound like several characters.
@@ -1388,7 +1398,7 @@ DialogLayer {
             visible: root.charactersReady && root.chars.voiceCount > 0
             text: root.voiceOnly
                 ? qsTr("角色按字幕里的名字保存，随时可以改它的语音。")
-                : qsTr("只保存已命名的声音（只保存声纹，不保存录音）。给两个声音起同一个名字即可合并。")
+                : qsTr("只保存已命名的声音：声纹，以及克隆前收集的录音（克隆成功后删除）。给两个声音起同一个名字即可合并。")
             color: Theme.t3
             font.family: Theme.fontUi
             font.pixelSize: 11
